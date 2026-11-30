@@ -80,10 +80,9 @@ typedef struct
 	/* internal buffer for upload */
 	churl_buffer *upload_buffer;
 
-	/*
-	 * holds http error code returned from remote server
-	 */
-	char	   *last_http_reponse;
+	churl_response_state response_state;
+	/* Once a flushed upload buffer is reused, its prefix cannot be replayed. */
+	bool		upload_prefix_discarded;
 
 	/* true on upload, false on download */
 	bool		upload;
@@ -119,7 +118,6 @@ static void		check_response_status(churl_context *context);
 static void		check_response_code(churl_context *context);
 static void		check_response(churl_context *context);
 static size_t	header_callback(char *buffer, size_t size, size_t nitems, void *userp);
-static void		free_http_response(churl_context *context);
 static void		compact_internal_buffer(churl_buffer *buffer);
 static void		realloc_internal_buffer(churl_buffer *buffer, size_t required);
 static bool		handle_special_error(long response, StringInfo err);
@@ -433,6 +431,7 @@ churl_download_restart(CHURL_HANDLE handle, const char *url, CHURL_HEADERS heade
 		churl_headers_set(context, headers);
 
 	/* restart */
+	context->response_state = CHURL_OTHER_RESPONSE;
 	context->connect_retries = 0;
 	context->transfer_result = CURLE_OK;
 	add_curl_handle(context);
@@ -614,6 +613,7 @@ multi_perform(churl_context *context)
 		CURLMcode	curl_error;
 		CURLMsg    *msg;
 		int			msgs_left;
+		bool		draining;
 
 		do
 		{
@@ -630,7 +630,9 @@ multi_perform(churl_context *context)
 		msg = curl_multi_info_read(context->multi_handle, &msgs_left);
 		if (!msg || msg->msg != CURLMSG_DONE)
 			return;
-		if (!wait_for_connect_retry(context->curl_handle, msg->data.result, context->connect_retries))
+		draining = context->response_state == CHURL_DRAINING_RESPONSE &&
+			msg->data.result == CURLE_OK && !context->upload_prefix_discarded;
+		if (!wait_for_pxf_retry(context->curl_handle, msg->data.result, draining, context->connect_retries))
 		{
 			context->transfer_result = msg->data.result;
 			return;
@@ -638,6 +640,13 @@ multi_perform(churl_context *context)
 
 		context->connect_retries++;
 		multi_remove_handle(context);
+		if (draining)
+		{
+			/* Keep the queued input and let the Service select a new backend. */
+			context->upload_buffer->bot = 0;
+			set_curl_option(context, CURLOPT_FRESH_CONNECT, (const void *) 1L);
+		}
+		context->response_state = CHURL_OTHER_RESPONSE;
 		context->curl_error_buffer[0] = '\0';
 		add_curl_handle(context);
 	}
@@ -658,7 +667,8 @@ flush_internal_buffer(churl_context *context)
 		return;
 
 	while ((context->curl_still_running != 0) &&
-		   ((context_buffer->top - context_buffer->bot) > 0))
+		   ((context_buffer->top - context_buffer->bot) > 0 ||
+			context->response_state != CHURL_OTHER_RESPONSE))
 	{
 		/*
 		 * Allow canceling a query while waiting for input from remote service
@@ -674,6 +684,7 @@ flush_internal_buffer(churl_context *context)
 		((context_buffer->top - context_buffer->bot) > 0))
 		elog(ERROR, "failed sending to remote component %s", get_dest_address(context->curl_handle));
 
+	context->upload_prefix_discarded = true;
 	context_buffer->top = 0;
 	context_buffer->bot = 0;
 }
@@ -800,6 +811,9 @@ write_callback(char *buffer, size_t size, size_t nitems, void *userp)
 	churl_context *context = (churl_context *) userp;
 	churl_buffer *context_buffer = context->download_buffer;
 	const int	nbytes = size * nitems;
+
+	if (context->response_state == CHURL_DRAINING_RESPONSE)
+		return nbytes;
 
 	if (!internal_buffer_large_enough(context_buffer, nbytes))
 	{
@@ -984,7 +998,9 @@ check_response_code(churl_context *context)
 			appendStringInfo(&err, "(%ld)", response_code);
 		}
 
-		if (!handle_special_error(response_code, &err))
+		if (context->response_state == CHURL_DRAINING_RESPONSE)
+			appendStringInfoString(&err, ": PXF server is draining");
+		else if (!handle_special_error(response_code, &err))
 		{
 			/*
 			 * add detailed error message from the http response.
@@ -1025,8 +1041,6 @@ check_response_code(churl_context *context)
 				errmsg("%s", err.data)));
 		}
 	}
-
-	free_http_response(context);
 }
 
 /*
@@ -1285,36 +1299,14 @@ get_http_error_msg(long http_ret_code, char *msg, char *curl_error_buffer, char 
 	return msg;
 }
 
-static void
-free_http_response(churl_context *context)
-{
-	if (!context->last_http_reponse)
-		return;
-
-	pfree(context->last_http_reponse);
-	context->last_http_reponse = NULL;
-}
-
-/*
- * Called during a perform by libcurl on either download or an upload.
- * Stores the first line of the header for error reporting
- */
 static size_t
 header_callback(char *buffer, size_t size, size_t nitems, void *userp)
 {
-	const int	nbytes = size * nitems;
 	churl_context *context = (churl_context *) userp;
+	size_t		length = size * nitems;
 
-	if (context->last_http_reponse)
-		return nbytes;
-
-	char	   *p = palloc(nbytes + 1);
-
-	memcpy(p, buffer, nbytes);
-	p[nbytes] = 0;
-	context->last_http_reponse = p;
-
-	return nbytes;
+	context->response_state = churl_response_header(context->response_state, buffer, length);
+	return length;
 }
 
 static void

@@ -290,6 +290,66 @@ test_retry_refused_upload(void **state)
 	assert_true(payload.bot == 0 && payload.top == 9);
 }
 
+static void
+test_drain_marker_requires_final_503_headers(void **state)
+{
+	churl_context context = {0};
+	const char *headers[] = {
+		"HTTP/1.1 100 Continue\r\n", "X-PXF-Error-Code: DRAINING\r\n", "\r\n",
+		"HTTP/1.1 503 Service Unavailable\r\n", "X-PXF-Error-Code: DRAINING-extra\r\n", "\r\n",
+		"X-PXF-Error-Code: DRAINING\r\n" /* trailer */
+	};
+	const char *draining[] = {
+		"HTTP/1.1 503 Service Unavailable\r\n", "x-pxf-error-code:\tDRAINING \r\n", "\r\n"
+	};
+
+	for (int i = 0; i < lengthof(headers); i++)
+		header_callback((char *) headers[i], 1, strlen(headers[i]), &context);
+	assert_true(context.response_state == CHURL_OTHER_RESPONSE);
+	for (int i = 0; i < lengthof(draining); i++)
+		header_callback((char *) draining[i], 1, strlen(draining[i]), &context);
+	assert_true(context.response_state == CHURL_DRAINING_RESPONSE);
+}
+
+static void
+test_draining_upload(void **state)
+{
+	churl_context context = {0};
+	churl_buffer payload = {.ptr = "first row", .bot = 4, .top = 9, .max = 9};
+	CURLMsg done = {.msg = CURLMSG_DONE, .data.result = CURLE_OK};
+
+	context.curl_handle = (CURL *) &payload;
+	context.multi_handle = (CURLM *) &context;
+	context.upload = true;
+	context.upload_buffer = &payload;
+	context.response_state = CHURL_DRAINING_RESPONSE;
+	expect_value_count(curl_multi_perform, multi_handle, context.multi_handle, 2);
+	expect_any_count(curl_multi_perform, running_handles, 2);
+	will_return_count(curl_multi_perform, CURLM_OK, 2);
+	will_return_count(curl_multi_info_read, &done, 2);
+	expect_value(curl_multi_remove_handle, multi_handle, context.multi_handle);
+	expect_value(curl_multi_remove_handle, curl_handle, context.curl_handle);
+	will_return(curl_multi_remove_handle, CURLM_OK);
+	curl_easy_setopt_test_helper(context.curl_handle, CURLOPT_FRESH_CONNECT);
+	expect_value(curl_multi_add_handle, multi_handle, context.multi_handle);
+	expect_value(curl_multi_add_handle, curl_handle, context.curl_handle);
+	will_return(curl_multi_add_handle, CURLM_OK);
+	multi_perform(&context);
+	assert_true(context.connect_retries == 1);
+	assert_true(payload.bot == 0 && payload.top == 9);
+
+	/* Once a prefix is gone, even a marked response cannot replay the POST. */
+	context.response_state = CHURL_DRAINING_RESPONSE;
+	context.upload_prefix_discarded = true;
+	expect_value(curl_multi_perform, multi_handle, context.multi_handle);
+	expect_any(curl_multi_perform, running_handles);
+	will_return(curl_multi_perform, CURLM_OK);
+	will_return(curl_multi_info_read, &done);
+	multi_perform(&context);
+	assert_true(context.response_state == CHURL_DRAINING_RESPONSE);
+	assert_true(context.connect_retries == 1);
+}
+
 
 int
 main(int argc, char *argv[])
@@ -301,7 +361,9 @@ main(int argc, char *argv[])
 		unit_test(test_churl_init_upload),
 		unit_test(test_churl_init_download),
 		unit_test(test_churl_read),
-		unit_test(test_retry_refused_upload)
+		unit_test(test_retry_refused_upload),
+		unit_test(test_drain_marker_requires_final_503_headers),
+		unit_test(test_draining_upload)
 	};
 
 	MemoryContextInit();
