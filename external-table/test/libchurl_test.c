@@ -70,11 +70,10 @@ test_churl_init()
 	will_return(curl_easy_init, mock_curl_handle);
 
 	/* set mock behavior for all the curl_easy_setopt calls */
-#ifdef CURLOPT_RESOLVE
 	curl_easy_setopt_test_helper(mock_curl_handle, CURLOPT_RESOLVE);
 	curl_slist_append_test_helper(NULL, "localhost:5888:127.0.0.1");
-#endif
 	curl_easy_setopt_test_helper(mock_curl_handle, CURLOPT_URL);
+	curl_easy_setopt_test_helper(mock_curl_handle, CURLOPT_DEBUGFUNCTION);
 	curl_easy_setopt_test_helper(mock_curl_handle, CURLOPT_VERBOSE);
 	curl_easy_setopt_test_helper(mock_curl_handle, CURLOPT_ERRORBUFFER);
 	curl_easy_setopt_test_helper(mock_curl_handle, CURLOPT_IPRESOLVE);
@@ -118,6 +117,7 @@ test_churl_init_upload(void **state)
 	expect_value(curl_multi_perform, multi_handle, mock_multi_handle);
 	expect_any(curl_multi_perform, running_handles);
 	will_return(curl_multi_perform, CURLM_OK);
+	will_return(curl_multi_info_read, NULL);
 
 	/* function call */
 	CHURL_HANDLE handle = churl_init_upload(uri_param, headers);
@@ -160,6 +160,7 @@ test_churl_init_download(void **state)
 	expect_value(curl_multi_perform, multi_handle, mock_multi_handle);
 	expect_any(curl_multi_perform, running_handles);
 	will_return(curl_multi_perform, CURLM_OK);
+	will_return(curl_multi_info_read, NULL);
 
 	/* function call */
 	CHURL_HANDLE handle = churl_init_download(uri_param, headers);
@@ -192,7 +193,7 @@ static void
 test_churl_read(void **state)
 {
 	/* context setup */
-	CHURL_HANDLE handle = palloc0(sizeof(CHURL_HANDLE));
+	CHURL_HANDLE handle = palloc0(sizeof(churl_context));
 	churl_context *context = (churl_context *) handle;
 	/* mock curl_multi_init */
 	CURLM	   *mock_multi_handle = palloc0(1);
@@ -207,7 +208,7 @@ test_churl_read(void **state)
 	context->upload = 0;
 	context->download_buffer->top = 0;
 	context->download_buffer->bot = 0;
-	context->download_buffer->ptr = palloc0(sizeof(READ_LEN));
+	context->download_buffer->ptr = palloc0(READ_LEN);
 	context->download_buffer->max = READ_LEN;
 
 	/* set up curl_multi_fdset mock behavior */
@@ -235,6 +236,7 @@ test_churl_read(void **state)
 	expect_any(curl_multi_perform, running_handles);
 	will_assign_value(curl_multi_perform, running_handles, 0);
 	will_return_with_sideeffect(curl_multi_perform, CURLM_OK, write_callback_wrapper, context);
+	will_return(curl_multi_info_read, NULL);
 
 	/* function call */
 	size_t	buffer_offset = churl_read(handle, buf, READ_LEN);
@@ -251,6 +253,44 @@ test_churl_read(void **state)
 }
 
 
+static void
+test_retry_refused_upload(void **state)
+{
+	churl_context context = {0};
+	churl_buffer payload = {.ptr = "first row", .top = 9, .max = 9};
+	CURLMsg refused = {.msg = CURLMSG_DONE, .data.result = CURLE_COULDNT_CONNECT};
+	CURLMsg reset = {.msg = CURLMSG_DONE, .data.result = CURLE_RECV_ERROR};
+
+	context.curl_handle = (CURL *) &payload;
+	context.multi_handle = (CURLM *) &context;
+	context.upload = true;
+	context.upload_buffer = &payload;
+
+	expect_value_count(curl_multi_perform, multi_handle, context.multi_handle, 2);
+	expect_any_count(curl_multi_perform, running_handles, 2);
+	will_return_count(curl_multi_perform, CURLM_OK, 2);
+	will_return(curl_multi_info_read, &refused);
+	expect_value(curl_easy_getinfo, info, CURLINFO_OS_ERRNO);
+	will_return(curl_easy_getinfo, ECONNREFUSED);
+	expect_value(curl_easy_getinfo, info, CURLINFO_REQUEST_SIZE);
+	will_return(curl_easy_getinfo, 0);
+	expect_value(curl_multi_remove_handle, multi_handle, context.multi_handle);
+	expect_value(curl_multi_remove_handle, curl_handle, context.curl_handle);
+	will_return(curl_multi_remove_handle, CURLM_OK);
+	expect_value(curl_multi_add_handle, multi_handle, context.multi_handle);
+	expect_value(curl_multi_add_handle, curl_handle, context.curl_handle);
+	will_return(curl_multi_add_handle, CURLM_OK);
+
+	/* A reset on the second attempt must propagate without another retry. */
+	will_return(curl_multi_info_read, &reset);
+	multi_perform(&context);
+
+	assert_true(context.connect_retries == 1);
+	assert_true(context.transfer_result == CURLE_RECV_ERROR);
+	assert_true(payload.bot == 0 && payload.top == 9);
+}
+
+
 int
 main(int argc, char *argv[])
 {
@@ -260,7 +300,8 @@ main(int argc, char *argv[])
 		unit_test(test_set_curl_option),
 		unit_test(test_churl_init_upload),
 		unit_test(test_churl_init_download),
-		unit_test(test_churl_read)
+		unit_test(test_churl_read),
+		unit_test(test_retry_refused_upload)
 	};
 
 	MemoryContextInit();

@@ -69,3 +69,37 @@ select(int nfds, fd_set* read_fds, fd_set* write_fds, fd_set* except_fds, struct
     check_expected(timeout);
     return (int) mock();
 }
+
+CURLMsg *
+curl_multi_info_read(CURLM *multi_handle, int *msgs_left)
+{
+    *msgs_left = 0;
+    return (CURLMsg *) mock();
+}
+
+CURLMcode
+curl_multi_remove_handle(CURLM *multi_handle, CURL *curl_handle)
+{
+    check_expected(multi_handle);
+    check_expected(curl_handle);
+    return (CURLMcode) mock();
+}
+
+CURLcode
+curl_easy_getinfo(CURL *curl, CURLINFO info, ...)
+{
+    va_list args;
+
+    check_expected(info);
+    va_start(args, info);
+    *va_arg(args, long *) = (long) mock();
+    va_end(args);
+    return CURLE_OK;
+}
+
+CURLMcode
+curl_multi_timeout(CURLM *multi_handle, long *timeout_ms)
+{
+    *timeout_ms = -1;
+    return CURLM_OK;
+}

@@ -35,6 +35,9 @@
 #include <curl/curl.h>
 #undef CURL_DISABLE_TYPECHECK
 
+#define MAX_CONNECT_RETRIES 6
+#define INITIAL_RETRY_DELAY_MS 100
+
 /*
  * internal buffer for libchurl internal context
  */
@@ -70,6 +73,8 @@ typedef struct churl_handle
 	 * int
 	 */
 	int			curl_still_running;
+	CURLcode	transfer_result;
+	int			connect_retries;
 
 	/* internal buffer for download */
 	churl_buffer *download_buffer;
@@ -98,7 +103,7 @@ churl_context *churl_new_context(void);
 static void		create_curl_handle(churl_context *context);
 static void		set_curl_option(churl_context *context, CURLoption option, const void *data);
 static size_t	read_callback(void *ptr, size_t size, size_t nmemb, void *userdata);
-static void		setup_multi_handle(churl_context *context);
+static void		add_curl_handle(churl_context *context);
 static void		multi_perform(churl_context *context);
 static bool		internal_buffer_large_enough(churl_buffer *buffer, size_t required);
 static void		flush_internal_buffer(churl_context *context);
@@ -398,7 +403,8 @@ churl_init_upload(const char *url, CHURL_HEADERS headers)
 	churl_headers_append(headers, "Transfer-Encoding", "chunked");
 	churl_headers_append(headers, "Expect", "100-continue");
 
-	setup_multi_handle(context);
+	add_curl_handle(context);
+	multi_perform(context);
 	return (CHURL_HANDLE) context;
 }
 
@@ -409,7 +415,8 @@ churl_init_download(const char *url, CHURL_HEADERS headers)
 
 	context->upload = false;
 
-	setup_multi_handle(context);
+	add_curl_handle(context);
+	multi_perform(context);
 	return (CHURL_HANDLE) context;
 }
 
@@ -431,7 +438,10 @@ churl_download_restart(CHURL_HANDLE handle, const char *url, CHURL_HEADERS heade
 		churl_headers_set(context, headers);
 
 	/* restart */
-	setup_multi_handle(context);
+	context->connect_retries = 0;
+	context->transfer_result = CURLE_OK;
+	add_curl_handle(context);
+	multi_perform(context);
 }
 
 /*
@@ -586,7 +596,7 @@ read_callback(void *ptr, size_t size, size_t nmemb, void *userdata)
  * Setups the libcurl multi API
  */
 static void
-setup_multi_handle(churl_context *context)
+add_curl_handle(churl_context *context)
 {
 	int			curl_error;
 
@@ -601,8 +611,6 @@ setup_multi_handle(churl_context *context)
 		if (CURLM_CALL_MULTI_PERFORM != curl_error)
 			elog(ERROR, "internal error: curl_multi_add_handle failed (%d - %s)",
 				 curl_error, curl_easy_strerror(curl_error));
-
-	multi_perform(context);
 }
 
 /*
@@ -614,14 +622,55 @@ setup_multi_handle(churl_context *context)
 static void
 multi_perform(churl_context *context)
 {
-	int			curl_error;
+	for (;;)
+	{
+		CURLMcode	curl_error;
+		CURLMsg    *msg;
+		int			msgs_left;
+		long		os_errno;
+		long		request_size;
+		long		delay_ms;
 
-	while (CURLM_CALL_MULTI_PERFORM ==
-		   (curl_error = curl_multi_perform(context->multi_handle, &context->curl_still_running)));
+		do
+		{
+			curl_error = curl_multi_perform(context->multi_handle, &context->curl_still_running);
+		} while (curl_error == CURLM_CALL_MULTI_PERFORM);
+		if (curl_error != CURLM_OK)
+			elog(ERROR, "internal error: curl_multi_perform failed (%d - %s)",
+				 curl_error, curl_multi_strerror(curl_error));
 
-	if (curl_error != CURLM_OK)
-		elog(ERROR, "internal error: curl_multi_perform failed (%d - %s)",
-			 curl_error, curl_easy_strerror(curl_error));
+		if (context->curl_still_running)
+			return;
+
+		/* Each multi handle drives a single transfer. */
+		msg = curl_multi_info_read(context->multi_handle, &msgs_left);
+		if (!msg || msg->msg != CURLMSG_DONE)
+			return;
+		context->transfer_result = msg->data.result;
+
+		/* A refused connect is safe to repeat even for a streaming POST. */
+		if (context->transfer_result != CURLE_COULDNT_CONNECT ||
+			context->connect_retries >= MAX_CONNECT_RETRIES ||
+			curl_easy_getinfo(context->curl_handle, CURLINFO_OS_ERRNO, &os_errno) != CURLE_OK ||
+			os_errno != ECONNREFUSED ||
+			curl_easy_getinfo(context->curl_handle, CURLINFO_REQUEST_SIZE, &request_size) != CURLE_OK ||
+			request_size != 0)
+			return;
+
+		delay_ms = INITIAL_RETRY_DELAY_MS << context->connect_retries;
+		delay_ms += random() % (delay_ms + 1);
+		context->connect_retries++;
+		elog(DEBUG1, "PXF connection refused, retry %d of %d in %ld ms",
+			 context->connect_retries, MAX_CONNECT_RETRIES, delay_ms);
+		CHECK_FOR_INTERRUPTS();
+		pg_usleep(delay_ms * 1000L);
+		CHECK_FOR_INTERRUPTS();
+
+		multi_remove_handle(context);
+		clear_error_buffer(context);
+		context->transfer_result = CURLE_OK;
+		add_curl_handle(context);
+	}
 }
 
 static bool
@@ -888,54 +937,40 @@ check_response(churl_context *context)
 static void
 check_response_status(churl_context *context)
 {
-	CURLMsg    *msg;			/* for picking up messages with the transfer
-								 * status */
-	int			msgs_left;		/* how many messages are left */
-	long		status;
+	CURLcode	status = context->transfer_result;
+	char	   *addr;
+	StringInfoData err;
 
-	while ((msg = curl_multi_info_read(context->multi_handle, &msgs_left)))
+	if (status == CURLE_OK)
+		return;
+
+	addr = get_dest_address(context->curl_handle);
+	initStringInfo(&err);
+
+	/* if the request did not complete correctly, show the error
+	 * information. If no detailed error information was written to errbuf
+	 * show the more generic information from curl_easy_strerror instead.
+	 */
+
+	appendStringInfo(&err, "transfer error (%d): %s",
+					 status, curl_easy_strerror(status));
+
+	if (addr)
 	{
-		int			i = 0;
+		appendStringInfo(&err, " from %s", addr);
+		pfree(addr);
+	}
 
-		/* CURLMSG_DONE is the only possible status. */
-		if (msg->msg != CURLMSG_DONE)
-			continue;
-		if (CURLE_OK != (status = msg->data.result))
-		{
-			char	   *addr = get_dest_address(msg->easy_handle);
-			StringInfoData err;
-
-			initStringInfo(&err);
-
-			/* if the request did not complete correctly, show the error
-			 * information. If no detailed error information was written to errbuf
-			 * show the more generic information from curl_easy_strerror instead.
-			 */
-
-			appendStringInfo(&err, "transfer error (%ld): %s",
-							 status, curl_easy_strerror(status));
-
-			if (addr)
-			{
-				appendStringInfo(&err, " from %s", addr);
-				pfree(addr);
-			}
-
-			size_t len = strlen(context->curl_error_buffer);
-			if (len > 0)
-			{
-				ereport(ERROR,
-					(errmsg("%s", err.data),
-					errdetail("curl error buffer: %s", context->curl_error_buffer)));
-			}
-			else
-			{
-				ereport(ERROR,
-					(errmsg("%s", err.data)));
-			}
-		}
-		ereport(DEBUG2,
-			(errmsg("check_response_status: msg %d done with status OK", i++)));
+	if (context->curl_error_buffer[0] != '\0')
+	{
+		ereport(ERROR,
+			(errmsg("%s", err.data),
+			errdetail("curl error buffer: %s", context->curl_error_buffer)));
+	}
+	else
+	{
+		ereport(ERROR,
+			(errmsg("%s", err.data)));
 	}
 }
 
