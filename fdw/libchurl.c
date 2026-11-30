@@ -35,8 +35,7 @@
 #include <curl/curl.h>
 #undef CURL_DISABLE_TYPECHECK
 
-#define MAX_CONNECT_RETRIES 6
-#define INITIAL_RETRY_DELAY_MS 100
+#include "../external-table/src/churl_retry.h"
 
 /*
  * internal buffer for libchurl internal context
@@ -120,7 +119,6 @@ static void		churl_headers_set(churl_context *context, CHURL_HEADERS settings);
 static void		check_response_status(churl_context *context);
 static void		check_response_code(churl_context *context);
 static void		check_response(churl_context *context);
-static void		clear_error_buffer(churl_context *context);
 static size_t	header_callback(char *buffer, size_t size, size_t nitems, void *userp);
 static void		free_http_response(churl_context *context);
 static void		compact_internal_buffer(churl_buffer *buffer);
@@ -355,7 +353,6 @@ churl_init(const char *url, CHURL_HEADERS headers)
 	churl_context *context = churl_new_context();
 
 	create_curl_handle(context);
-	clear_error_buffer(context);
 
 /* Required for resolving localhost on some docker environments that
  * had intermittent networking issues when using pxf on HAWQ.
@@ -548,14 +545,6 @@ churl_new_context()
 }
 
 static void
-clear_error_buffer(churl_context *context)
-{
-	if (!context)
-		return;
-	context->curl_error_buffer[0] = 0;
-}
-
-static void
 create_curl_handle(churl_context *context)
 {
 	context->curl_handle = curl_easy_init();
@@ -627,9 +616,6 @@ multi_perform(churl_context *context)
 		CURLMcode	curl_error;
 		CURLMsg    *msg;
 		int			msgs_left;
-		long		os_errno;
-		long		request_size;
-		long		delay_ms;
 
 		do
 		{
@@ -646,29 +632,15 @@ multi_perform(churl_context *context)
 		msg = curl_multi_info_read(context->multi_handle, &msgs_left);
 		if (!msg || msg->msg != CURLMSG_DONE)
 			return;
-		context->transfer_result = msg->data.result;
-
-		/* A refused connect is safe to repeat even for a streaming POST. */
-		if (context->transfer_result != CURLE_COULDNT_CONNECT ||
-			context->connect_retries >= MAX_CONNECT_RETRIES ||
-			curl_easy_getinfo(context->curl_handle, CURLINFO_OS_ERRNO, &os_errno) != CURLE_OK ||
-			os_errno != ECONNREFUSED ||
-			curl_easy_getinfo(context->curl_handle, CURLINFO_REQUEST_SIZE, &request_size) != CURLE_OK ||
-			request_size != 0)
+		if (!wait_for_connect_retry(context->curl_handle, msg->data.result, context->connect_retries))
+		{
+			context->transfer_result = msg->data.result;
 			return;
+		}
 
-		delay_ms = INITIAL_RETRY_DELAY_MS << context->connect_retries;
-		delay_ms += random() % (delay_ms + 1);
 		context->connect_retries++;
-		elog(DEBUG1, "PXF connection refused, retry %d of %d in %ld ms",
-			 context->connect_retries, MAX_CONNECT_RETRIES, delay_ms);
-		CHECK_FOR_INTERRUPTS();
-		pg_usleep(delay_ms * 1000L);
-		CHECK_FOR_INTERRUPTS();
-
 		multi_remove_handle(context);
-		clear_error_buffer(context);
-		context->transfer_result = CURLE_OK;
+		context->curl_error_buffer[0] = '\0';
 		add_curl_handle(context);
 	}
 }

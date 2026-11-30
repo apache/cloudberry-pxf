@@ -15,6 +15,8 @@ ifndef PGXS
 endif
 include $(PGXS)
 
+src/libchurl.o src/libchurl.bc: src/churl_retry.h
+
 .PHONY: stage
 stage: pxf.so
 	mkdir -p build/stage/gpextable
