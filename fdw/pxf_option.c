@@ -7,6 +7,7 @@
  */
 
 #include "postgres.h"
+#include "libpq-fe.h"
 
 #include "pxf_option.h"
 
@@ -159,7 +160,7 @@ pxf_fdw_validator(PG_FUNCTION_ARGS)
 
 		if (strcmp(def->defname, FDW_OPTION_PROTOCOL) == 0)
 			protocol = defGetString(def);
-		else if(strcmp(def->defname, FDW_OPTION_EXT_PROTOCOL_VERSION) == 0)
+		else if (strcmp(def->defname, FDW_OPTION_EXT_PROTOCOL_VERSION) == 0)
 			ext_protocol_version = defGetString(def);
 		else if (strcmp(def->defname, FDW_OPTION_RESOURCE) == 0)
 			resource = defGetString(def);
@@ -259,14 +260,21 @@ pxf_fdw_validator(PG_FUNCTION_ARGS)
 				 errmsg("the %s option must be defined for PXF foreign-data wrappers", FDW_OPTION_PROTOCOL)));
 	}
 
-	if (catalog == ForeignDataWrapperRelationId && 
-		ext_protocol_version != NULL && 
+	if (catalog == ForeignDataWrapperRelationId &&
+		ext_protocol_version != NULL &&
 		strcmp(ext_protocol_version, "v1") != 0)
 	{
 		ereport(ERROR,
 				(errcode(ERRCODE_FDW_INVALID_ATTRIBUTE_VALUE),
 				 errmsg("the %s option might have only 'v1' value", FDW_OPTION_EXT_PROTOCOL_VERSION)));
 	}
+
+#ifndef LIBPQ_HAS_EXT_METADATA_COMMIT_V1
+	if (ext_protocol_version != NULL)
+		ereport(ERROR,
+				(errcode(ERRCODE_FEATURE_NOT_SUPPORTED),
+				 errmsg("PXF extended commit requires the metadata queue API")));
+#endif
 
 	if (catalog == ForeignTableRelationId &&
 		(resource == NULL || strcmp(resource, "") == 0))

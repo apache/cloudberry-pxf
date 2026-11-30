@@ -1,15 +1,15 @@
 ISOLATIONCHECKS = pxf_fdw_metadata
+PG_CONFIG ?= pg_config
 
-GP_VERSION_NUM = $(shell pg_config --gp_version | cut -c 11)
-
+.PHONY: isolationcheck
 isolationcheck:
-ifndef ISOLATION2_ROOT
-	$(error ISOLATION2_ROOT is undefined)
-endif
-	$(ISOLATION2_ROOT)/pg_isolation2_regress $(EXTRA_REGRESS_OPTS) \
-		--inputdir=${CURDIR} \
-		--outputdir=${CURDIR} \
+	@test -n "$(ISOLATION2_ROOT)" && test -x "$(ISOLATION2_ROOT)/pg_isolation2_regress" || { \
+		echo "Set ISOLATION2_ROOT to the Cloudberry build's src/test/isolation2 directory" >&2; exit 1; }
+	@includedir=$$($(PG_CONFIG) --includedir) && \
+		$(CC) -I"$$includedir" -dM -E -x c -include libpq-fe.h /dev/null | \
+		grep -q '^#define LIBPQ_HAS_EXT_METADATA_COMMIT_V1\([[:space:]]\|$$\)' || { \
+		echo "The Cloudberry build must provide the metadata queue API" >&2; exit 1; }
+	"$(ISOLATION2_ROOT)/pg_isolation2_regress" $(EXTRA_REGRESS_OPTS) \
+		--inputdir="$(CURDIR)" \
+		--outputdir="$(CURDIR)" \
 		$(ISOLATIONCHECKS)
-
-clean:
-	rm -rf expected

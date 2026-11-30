@@ -28,168 +28,7 @@
 static void BuildUriForRead(PxfFdwScanState *pxfsstate);
 static void BuildUriForWrite(PxfFdwModifyState *pxfmstate);
 static void BuildUriForCommit(PxfFdwModifyState *pxfmstate);
-#if PG_VERSION_NUM >= 90600
 static size_t FillBuffer(CHURL_HANDLE churl_handle, char *start, int minlen, int maxlen);
-#else
-static size_t FillBuffer(CHURL_HANDLE churl_handle, char *start, size_t size);
-#endif
-
-static churl_ssl_options *churl_make_ssl_options(PxfOptions *options)
-{
-	churl_ssl_options *ssl_options = palloc0(sizeof(churl_ssl_options));
-
-	if (options->pxf_ssl_cacert)
-		ssl_options->pxf_ssl_cacert = pstrdup(options->pxf_ssl_cacert);
-
-	if (options->pxf_ssl_cert)
-		ssl_options->pxf_ssl_cert = pstrdup(options->pxf_ssl_cert);
-
-	if (options->pxf_ssl_cert_type)
-		ssl_options->pxf_ssl_cert_type = pstrdup(options->pxf_ssl_cert_type);
-
-	if (options->pxf_ssl_key)
-		ssl_options->pxf_ssl_key = pstrdup(options->pxf_ssl_key);
-
-	if (options->pxf_ssl_keypasswd)
-		ssl_options->pxf_ssl_keypasswd = pstrdup(options->pxf_ssl_keypasswd);
-
-	ssl_options->pxf_ssl_verify_peer = options->pxf_ssl_verify_peer;
-
-	return ssl_options;
-}
-
-static void free_churl_ssl_options(churl_ssl_options *ssl_options)
-{
-	if (ssl_options->pxf_ssl_cacert)
-		pfree(ssl_options->pxf_ssl_cacert);
-
-	if (ssl_options->pxf_ssl_cert)
-		pfree(ssl_options->pxf_ssl_cert);
-
-	if (ssl_options->pxf_ssl_cert_type)
-		pfree(ssl_options->pxf_ssl_cert_type);
-
-	if (ssl_options->pxf_ssl_key)
-		pfree(ssl_options->pxf_ssl_key);
-	
-	if (ssl_options->pxf_ssl_keypasswd)
-		pfree(ssl_options->pxf_ssl_keypasswd);
-
-	pfree(ssl_options);
-}
-
-static bool
-IsProtocolHttps(const char *protocol) 
-{
-	return protocol != NULL && (strcmp("https", protocol) == 0);	
-}
-
-static void
-PxfBridgeAbortCallback(ResourceReleasePhase phase,
-							 bool isCommit,
-							 bool isTopLevel,
-							 void *arg)
-{
-	PxfFdwCancelState *pxfcstate = arg;
-
-	if (phase != RESOURCE_RELEASE_AFTER_LOCKS)
-		return;
-
-	if (pxfcstate->owner == CurrentResourceOwner)
-	{
-		if (isCommit)
-			elog(LOG, "pxf BridgeAbort reference leak: %p still referenced", arg);
-
-		PxfBridgeCancelCleanup(pxfcstate);
-	}
-}
-
-static void
-PxfBridgeCancel(PxfFdwCancelState *pxfcstate)
-{
-	int local_port = churl_get_local_port(pxfcstate->churl_handle);
-	int savedInterruptHoldoffCount = InterruptHoldoffCount;
-
-	if (local_port == 0)
-		return;
-
-	PG_TRY();
-	{
-		CHURL_HANDLE churl_handle;
-
-		churl_headers_append(pxfcstate->churl_headers, "X-GP-CLIENT-PORT", psprintf("%i", local_port));
-
-		initStringInfo(&pxfcstate->uri);
-		BuildUriForCancel(pxfcstate);
-		churl_handle = churl_init_upload_timeout_ssl(pxfcstate->uri.data, pxfcstate->churl_headers, pxfcstate->ssl_options, 1L);
-
-		churl_cleanup(churl_handle, false);
-	}
-	PG_CATCH();
-	{
-		InterruptHoldoffCount = savedInterruptHoldoffCount;
-
-		if (!elog_dismiss(WARNING))
-		{
-			FlushErrorState();
-			elog(WARNING, "unable to dismiss error");
-		}
-	}
-	PG_END_TRY();
-}
-
-static void
-PxfBridgeCancelCleanup(PxfFdwCancelState *pxfcstate)
-{
-	if (pxfcstate == NULL)
-		return;
-
-	UnregisterResourceReleaseCallback(PxfBridgeAbortCallback, pxfcstate);
-
-	if (IsAbortInProgress())
-		PxfBridgeCancel(pxfcstate);
-
-	if (pxfcstate->pxf_protocol)
-		pfree(pxfcstate->pxf_protocol);
-
-	if (pxfcstate->pxf_host)
-		pfree(pxfcstate->pxf_host);
-
-	if (pxfcstate->ssl_options) {
-		free_churl_ssl_options(pxfcstate->ssl_options);
-	}
-
-	pfree(pxfcstate);
-}
-
-/*
- * Clean up churl related data structures from the PXF FDW scan state.
- */
-void
-PxfBridgeImportCleanup(PxfFdwScanState *pxfsstate)
-{
-	if (pxfsstate == NULL)
-		return;
-
-	PxfBridgeCancelCleanup(pxfsstate->pxfcstate);
-	pxfsstate->pxfcstate = NULL;
-
-	churl_cleanup(pxfsstate->churl_handle, false);
-	pxfsstate->churl_handle = NULL;
-
-	churl_headers_cleanup(pxfsstate->churl_headers);
-	pxfsstate->churl_headers = NULL;
-
-	if (pxfsstate->uri.data)
-	{
-		pfree(pxfsstate->uri.data);
-	}
-
-	if (pxfsstate->options)
-	{
-		pfree(pxfsstate->options);
-	}
-}
 
 /*
  * Clean up churl related data structures from the PXF FDW modify state.
@@ -265,11 +104,7 @@ PxfBridgeRead(void *outbuf, int minlen, int maxlen, void *extra)
 	size_t		n = 0;
 	PxfFdwScanState *pxfsstate = (PxfFdwScanState *) extra;
 
-#if PG_VERSION_NUM >= 90600
 	n = FillBuffer(pxfsstate->churl_handle, outbuf, minlen, maxlen);
-#else
-	n = FillBuffer(pxfsstate->churl_handle, outbuf, datasize);
-#endif
 
 	if (n == 0)
 	{
@@ -310,11 +145,7 @@ PxfBridgeReceiveMetadata(PxfFdwModifyState *pxfmstate, StringInfo out_buf)
 
 	while (true)
 	{
-#if PG_VERSION_NUM >= 90600
 		size_t		n = FillBuffer(pxfmstate->churl_handle, chunk, 4, sizeof(chunk));
-#else
-		size_t		n = FillBuffer(pxfmstate->churl_handle, chunk, sizeof(chunk));
-#endif
 		if (n == 0)
 		{
 			/* check if the connection terminated with an error */
@@ -352,38 +183,33 @@ static void
 BuildUriForWrite(PxfFdwModifyState *pxfmstate)
 {
 	PxfOptions *options = pxfmstate->options;
-	const char *protocol = IsProtocolHttps(options->pxf_protocol) ? "https" : "http";
 	bool use_extprotocol = IsExtProtocol(options);
 
 	resetStringInfo(&pxfmstate->uri);
-	appendStringInfo(&pxfmstate->uri, "%s://%s:%d/%s/%s%swrite",
-		protocol, options->pxf_host, options->pxf_port,
+	appendStringInfo(&pxfmstate->uri, "http://%s:%d/%s/%s%swrite",
+		options->pxf_host, options->pxf_port,
 		PXF_SERVICE_PREFIX,
 		use_extprotocol ? options->ext_protocol_version : "",
 		use_extprotocol ? "/" : ""
 		);
 
-	if ((LOG >= log_min_messages) || (LOG >= client_min_messages))
-	{
+	if (use_extprotocol && (LOG >= log_min_messages || LOG >= client_min_messages))
 		appendStringInfo(&pxfmstate->uri, "?trace=true");
-	}
 
 	elog(DEBUG2, "pxf_fdw: uri %s with file name for write: %s %s",
 		pxfmstate->uri.data, options->resource,
-		use_extprotocol ? "using extprotocol " PXF_EXTPROTOCOL_VERSION : ""
+		use_extprotocol ? "using extended commit v1" : ""
 	);
 }
-
 
 static void
 BuildUriForCommit(PxfFdwModifyState *pxfmstate)
 {
 	PxfOptions *options = pxfmstate->options;
-	const char *protocol = IsProtocolHttps(options->pxf_protocol) ? "https" : "http";
 
 	resetStringInfo(&pxfmstate->uri);
-	appendStringInfo(&pxfmstate->uri, "%s://%s:%d/%s/%s/commit",
-		protocol, options->pxf_host, options->pxf_port, PXF_SERVICE_PREFIX, PXF_EXTPROTOCOL_VERSION_V1);
+	appendStringInfo(&pxfmstate->uri, "http://%s:%d/%s/%s/commit",
+		options->pxf_host, options->pxf_port, PXF_SERVICE_PREFIX, PXF_EXTPROTOCOL_VERSION_V1);
 
 	if ((LOG >= log_min_messages) || (LOG >= client_min_messages))
 	{
@@ -397,11 +223,7 @@ BuildUriForCommit(PxfFdwModifyState *pxfmstate)
  * Read data from churl until the buffer is full or there is no more data to be read
  */
 static size_t
-#if PG_VERSION_NUM >= 90600
 FillBuffer(CHURL_HANDLE churl_handle, char *start, int minlen, int maxlen)
-#else
-FillBuffer(CHURL_HANDLE churl_handle, char *start, size_t size)
-#endif
 {
 	size_t		n = 0;
 	char	   *ptr = start;
@@ -411,13 +233,6 @@ FillBuffer(CHURL_HANDLE churl_handle, char *start, size_t size)
 	while (ptr < minend)
 	{
 		n = churl_read(churl_handle, ptr, maxend - ptr);
-#else
-	char	   *end = ptr + size;
-
-	while (ptr < end)
-	{
-		n = churl_read(churl_handle, ptr, end - ptr);
-#endif
 		if (n == 0)
 			break;
 
@@ -433,8 +248,6 @@ FillBuffer(CHURL_HANDLE churl_handle, char *start, size_t size)
 void
 PxfBridgeCommitStart(PxfFdwModifyState *pxfmstate)
 {
-	churl_ssl_options *ssl_options = NULL; /* NULL if SSL not used */
-
 	Assert(Gp_role == GP_ROLE_DISPATCH);
 	Assert(pxfmstate != NULL);
 	Assert(pxfmstate->churl_headers == NULL);
@@ -444,23 +257,13 @@ PxfBridgeCommitStart(PxfFdwModifyState *pxfmstate)
 
 	BuildHttpHeaders(pxfmstate->churl_headers,
 					 pxfmstate->options,
-					 NULL, // Relation is not available at this point
+					 NULL, /* Metadata is sent without a relation descriptor. */
 					 NULL,
 					 NULL,
 					 NULL);
 
-	if (IsProtocolHttps(pxfmstate->options->pxf_protocol))
-	{
-		ssl_options = churl_make_ssl_options(pxfmstate->options);
-	}
-
-	pxfmstate->churl_handle = churl_init_upload_ssl(pxfmstate->uri.data,
-		pxfmstate->churl_headers, ssl_options);
-
-	if (ssl_options != NULL)
-	{
-		free_churl_ssl_options(ssl_options);
-	}
+	pxfmstate->churl_handle = churl_init_upload(pxfmstate->uri.data,
+											  pxfmstate->churl_headers);
 
 	elog(DEBUG5, "pxf_fdw: PxfBridgeCommitStart done on segment: %d", PXF_SEGMENT_ID);
 }

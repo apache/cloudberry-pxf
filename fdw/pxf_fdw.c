@@ -15,9 +15,7 @@
 
 #include "access/reloptions.h"
 #include "access/table.h"
-#endif
 #include "access/xact.h"
-#include "cdb/cdbconn.h"
 #include "cdb/cdbsreh.h"
 #include "cdb/cdbvars.h"
 #include "commands/copy.h"
@@ -618,41 +616,45 @@ pxfBeginForeignModify(ModifyTableState *mtstate,
 static PxfFdwModifyState *
 InitForeignModify(Relation relation)
 {
+	Oid			foreigntableid = RelationGetRelid(relation);
+	ForeignTable *rel = GetForeignTable(foreigntableid);
+	PxfOptions *options = PxfGetOptions(foreigntableid);
+	PxfFdwModifyState *pxfmstate;
+	MemoryContext oldcontext = NULL;
+	bool dispatch_only = Gp_role == GP_ROLE_DISPATCH &&
+		rel->exec_location == FTEXECLOCATION_ALL_SEGMENTS;
+
 	elog(DEBUG5, "pxf_fdw: InitForeignModify starts on segment: %d", PXF_SEGMENT_ID);
 
-	ForeignTable *rel;
-	Oid			foreigntableid;
-	PxfOptions *options = NULL;
-	PxfFdwModifyState *pxfmstate = NULL;
-	MemoryContext oldcontext = NULL;
-#if PG_VERSION_NUM < 90600
-	TupleDesc	tupDesc;
-
-	// TODO: do we need to care about this ?
-//	if (eflags & EXEC_FLAG_EXPLAIN_ONLY)
-//		return;
-
-	foreigntableid = RelationGetRelid(relation);
-	rel = GetForeignTable(foreigntableid);
-	options = PxfGetOptions(foreigntableid);
-
-#ifdef LIBPQ_HAS_EXT_METADATA_COMMIT_V1
-	if (IsExtCommitMetadata(options) && initMetadataInterface())
+	if (IsExtCommitMetadata(options))
 	{
-		elog(DEBUG2, "pxf_fdw: Use extended commit protocol");
-		oldcontext = MemoryContextSwitchTo(CurTransactionContext);
+#ifdef LIBPQ_HAS_EXT_METADATA_COMMIT_V1
+		if (!initMetadataInterface())
+			ereport(ERROR,
+					(errcode(ERRCODE_FEATURE_NOT_SUPPORTED),
+					 errmsg("PXF extended commit requires the metadata queue API")));
+		if (rel->exec_location != FTEXECLOCATION_ALL_SEGMENTS ||
+			(Gp_role != GP_ROLE_DISPATCH && Gp_role != GP_ROLE_EXECUTE))
+			ereport(ERROR,
+					(errcode(ERRCODE_FEATURE_NOT_SUPPORTED),
+					 errmsg("PXF extended commit requires execution on all segments")));
+		if (strcmp(options->pxf_protocol, "http") != 0)
+			ereport(ERROR,
+					(errcode(ERRCODE_FEATURE_NOT_SUPPORTED),
+					 errmsg("PXF extended commit currently requires HTTP")));
 
+		oldcontext = MemoryContextSwitchTo(CurTransactionContext);
 		pfree(options);
 		options = PxfGetOptions(foreigntableid);
-	}
+#else
+		ereport(ERROR,
+				(errcode(ERRCODE_FEATURE_NOT_SUPPORTED),
+				 errmsg("PXF extended commit requires the metadata queue API")));
 #endif
-
-	if (Gp_role == GP_ROLE_DISPATCH && rel->exec_location == FTEXECLOCATION_ALL_SEGMENTS && oldcontext == NULL)
-		/* master does not process any data when exec_location is all segments */
+	}
+	else if (dispatch_only)
 		return NULL;
 
-	tupDesc = RelationGetDescr(relation);
-#endif
 	pxfmstate = palloc0(sizeof(PxfFdwModifyState));
 
 	initStringInfo(&pxfmstate->uri);
@@ -669,16 +671,12 @@ InitForeignModify(Relation relation)
 	MemoryContextRegisterResetCallback(CurrentMemoryContext, &pxfmstate->abort_callback);
 
 #ifdef LIBPQ_HAS_EXT_METADATA_COMMIT_V1
-	if (Gp_role == GP_ROLE_DISPATCH && IsExtCommitMetadata(options) && PQMetadataInterface_p.loaded)
-	{
+	if (dispatch_only && IsExtCommitMetadata(options))
 		CALL_PQ_FN(PQCreateMetadataQueue, PXF_METADATA_QUEUE_ID);
-	}
 #endif
 
-	if (!(Gp_role == GP_ROLE_DISPATCH && rel->exec_location == FTEXECLOCATION_ALL_SEGMENTS))
-	{
+	if (!dispatch_only)
 		InitCopyStateForModify(pxfmstate);
-	}
 
 	if (oldcontext != NULL)
 		MemoryContextSwitchTo(oldcontext);
@@ -775,7 +773,7 @@ FinishForeignModify(PxfFdwModifyState *pxfmstate)
 	if (pxfmstate == NULL)
 		return;
 
-#ifdef LIBPQ_HAS_EXT_METADATA_COMMIT_V1		
+#ifdef LIBPQ_HAS_EXT_METADATA_COMMIT_V1
 	if (IsExtCommitMetadata(pxfmstate->options) && PQMetadataInterface_p.loaded)
 	{
 		if (Gp_role == GP_ROLE_DISPATCH)
@@ -801,7 +799,7 @@ FinishForeignModify(PxfFdwModifyState *pxfmstate)
 
 	if (pxfmstate->cstate != NULL)
 	{
-		EndCopyFrom(pxfmstate->cstate);
+		EndCopyModify(pxfmstate->cstate);
 		pxfmstate->cstate = NULL;
 	}
 	PxfBridgeCleanup(pxfmstate);
@@ -1170,7 +1168,7 @@ CollectMetadata(StringInfo msgbuf)
 	for (; it; it = CALL_PQ_FN(PQgetNextMetadata, it))
 	{
 		ggMetadataDescriptor metadata;
-		
+
 		CALL_PQ_FN(PQgetMetadata, it, &metadata);
 
 		appendBinaryStringInfo(msgbuf, &metadata.metadataLen, sizeof(metadata.metadataLen));
