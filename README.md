@@ -124,7 +124,7 @@ make install
 
 NOTE: if `PXF_BASE` is not set, it will default to `PXF_HOME`, and server configurations, libraries or other configurations, might get deleted after a PXF re-install.
 
-#### Java test locale
+#### Java test with locale
 
 Some Java tests expect US English formatting for dates and numbers. If they
 fail under a different locale, run the tests with the JVM locale set to
