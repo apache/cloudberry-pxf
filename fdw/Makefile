@@ -15,6 +15,7 @@ ifndef PGXS
 endif
 include $(PGXS)
 
+libchurl.o libchurl.bc: ../external-table/src/churl_retry.h
 
 .PHONY: stage
 stage: pxf_fdw.so
