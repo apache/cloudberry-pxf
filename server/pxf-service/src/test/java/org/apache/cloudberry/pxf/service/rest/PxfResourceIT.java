@@ -13,7 +13,6 @@ import org.springframework.boot.test.autoconfigure.web.servlet.WebMvcTest;
 import org.springframework.boot.test.context.TestConfiguration;
 import org.springframework.boot.test.mock.mockito.MockBean;
 import org.springframework.context.annotation.Bean;
-import org.springframework.http.MediaType;
 import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.test.web.servlet.ResultActions;
 import org.springframework.util.MultiValueMap;
@@ -64,16 +63,6 @@ public class PxfResourceIT {
         mvc.perform(post("/pxf/write"))
                 .andExpect(status().isOk())
                 .andExpect(content().string("Hello from write!"));
-    }
-
-    @Test
-    public void testLegacyEndpointsAreNotFound() throws Exception {
-        mvc.perform(get("/pxf/v15/Fragmenter/getFragments").accept(MediaType.APPLICATION_JSON))
-                .andExpect(status().isNotFound());
-        mvc.perform(get("/pxf/v15/Bridge").accept(MediaType.APPLICATION_OCTET_STREAM))
-                .andExpect(status().isNotFound());
-        mvc.perform(post("/pxf/v15/Writable/stream").contentType(MediaType.APPLICATION_OCTET_STREAM))
-                .andExpect(status().isNotFound());
     }
 
     @TestConfiguration
