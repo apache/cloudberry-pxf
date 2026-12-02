@@ -124,6 +124,26 @@ make install
 
 NOTE: if `PXF_BASE` is not set, it will default to `PXF_HOME`, and server configurations, libraries or other configurations, might get deleted after a PXF re-install.
 
+#### Java test with locale
+
+Some Java tests expect US English formatting for dates and numbers. If they
+fail under a different locale, run the tests with the JVM locale set to
+`en_US`:
+
+```bash
+JDK_JAVA_OPTIONS='-Duser.language=en -Duser.country=US' make -C server test
+```
+
+`make install` also runs the Java tests. Apply the same setting when
+installing with tests:
+
+```bash
+JDK_JAVA_OPTIONS='-Duser.language=en -Duser.country=US' make install
+```
+
+These settings apply to the JVMs launched by the command. The operating system
+locale remains unchanged.
+
 ### Run PXF
 
 Ensure that PXF is in your path. This command can be added to your `.bashrc`:
