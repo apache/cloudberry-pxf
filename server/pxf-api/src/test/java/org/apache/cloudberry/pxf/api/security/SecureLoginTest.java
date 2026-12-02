@@ -11,6 +11,7 @@ import org.junit.jupiter.api.Test;
 
 import java.io.IOException;
 import java.net.InetAddress;
+import java.util.Locale;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
@@ -62,7 +63,7 @@ public class SecureLoginTest {
     static {
         try {
             hostname = InetAddress.getLocalHost().getCanonicalHostName();
-            RESOLVED_PRINCIPAL = String.format("principal/%s@REALM", hostname);
+            RESOLVED_PRINCIPAL = String.format("principal/%s@REALM", hostname.toLowerCase(Locale.ROOT));
         } catch (Exception e) {
             throw new RuntimeException(e);
         }
