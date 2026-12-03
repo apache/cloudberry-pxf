@@ -16,6 +16,9 @@
 #include "access/reloptions.h"
 #include "access/table.h"
 #include "access/xact.h"
+#ifdef LIBPQ_HAS_EXT_METADATA_COMMIT_V1
+#include "cdb/cdbconn.h"
+#endif
 #include "cdb/cdbsreh.h"
 #include "cdb/cdbvars.h"
 #include "commands/copy.h"
