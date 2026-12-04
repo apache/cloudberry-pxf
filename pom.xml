@@ -1300,6 +1300,11 @@
             <exclude>fdw/pxf_deparse.c</exclude>
             <exclude>fdw/pxf_fdw.c</exclude>
             <exclude>fdw/sql/**</exclude>
+            <!-- Extended commit test fixtures imported from Greengage PXF #38. -->
+            <exclude>fdw/isolation2/Makefile</exclude>
+            <exclude>fdw/isolation2/pxf_mock.py</exclude>
+            <exclude>fdw/isolation2/sql/pxf_fdw_metadata.sql</exclude>
+            <exclude>fdw/isolation2/expected/pxf_fdw_metadata.out</exclude>
 
             <exclude>package/install_deb</exclude>
             <exclude>package/DEBIAN/**</exclude>
