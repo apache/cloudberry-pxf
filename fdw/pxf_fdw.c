@@ -131,7 +131,7 @@ static int	pxfIsForeignRelUpdatable(Relation rel);
 /*
  * Helper functions
  */
-static PxfFdwModifyState *InitForeignModify(Relation relation);
+static PxfFdwModifyState *InitForeignModify(Relation relation, List *fdw_private);
 static void FinishForeignModify(PxfFdwModifyState *pxfmstate);
 static void AbortForeignModify(void *arg);
 static void InitCopyState(PxfFdwScanState *pxfsstate);
@@ -142,7 +142,9 @@ static void PxfBeginScanErrorCallback(void *arg);
 static void PxfCopyFromErrorCallback(void *arg);
 
 #ifdef LIBPQ_HAS_EXT_METADATA_COMMIT_V1
-static void CollectMetadata(StringInfo msgbuf);
+static List *pxfPlanForeignModify(PlannerInfo *root, ModifyTable *plan,
+								  Index resultRelation, int subplan_index);
+static void CollectMetadata(PxfFdwModifyState *pxfmstate, StringInfo msgbuf);
 static void PxfCollectMetadata(PxfFdwModifyState *pxfmstate);
 #endif
 
@@ -182,11 +184,9 @@ pxf_fdw_handler(PG_FUNCTION_ARGS)
 	 */
 	fdw_routine->AddForeignUpdateTargets = NULL;
 
-	/*
-	 * PlanForeignModify set to NULL, no additional plan-time actions are
-	 * taken
-	 */
-	fdw_routine->PlanForeignModify = NULL;
+#ifdef LIBPQ_HAS_EXT_METADATA_COMMIT_V1
+	fdw_routine->PlanForeignModify = pxfPlanForeignModify;
+#endif
 	fdw_routine->BeginForeignInsert = pxfBeginForeignInsert;
 	fdw_routine->BeginForeignModify = pxfBeginForeignModify;
 	fdw_routine->ExecForeignInsert = pxfExecForeignInsert;
@@ -590,6 +590,23 @@ pxfBeginForeignInsert(ModifyTableState *mtstate,
 	 */
 }
 
+#ifdef LIBPQ_HAS_EXT_METADATA_COMMIT_V1
+static List *
+pxfPlanForeignModify(PlannerInfo *root, ModifyTable *plan,
+					 Index resultRelation, int subplan_index)
+{
+	RangeTblEntry *rte = planner_rt_fetch(resultRelation, root);
+	PxfOptions *options = PxfGetOptions(rte->relid);
+	bool needs_metadata = IsExtCommitMetadata(options);
+
+	pfree(options);
+	if (!needs_metadata || !initMetadataInterface())
+		return NIL;
+
+	return list_make1_int(CALL_PQ_FN(PQMetadataNextQueueId));
+}
+#endif
+
 /*
  * pxfBeginForeignModify
  *		Begin an insert/update/delete operation on a foreign table
@@ -601,26 +618,13 @@ pxfBeginForeignModify(ModifyTableState *mtstate,
 					  int subplan_index,
 					  int eflags)
 {
-	/*
-	 * This would be the natural place to call external_insert_init(), but we
-	 * delay that until the first actual insert. That's because we don't want
-	 * to open the external resource if we don't end up actually inserting any
-	 * rows in this segment. In particular, we don't want to initialize the
-	 * external resource in the QD node, when all the actual insertions happen
-	 * in the segments.
-	 */
-	/* begin of temp block */
-	/*
-	 * Previously, ri_FdwState initialized here, but not in
-	 * pxfExecForeignInsert(). This was optimized, but unfortunately, there may
-	 * be some external projects that depend on old behavior. Here we do a temp
-	 * fix, which restores old behavior.
-	 */
 	if (eflags & EXEC_FLAG_EXPLAIN_ONLY)
 		return;
-	if (!resultRelInfo->ri_FdwState)
-		resultRelInfo->ri_FdwState = InitForeignModify(resultRelInfo->ri_RelationDesc);
-	/* end of temp block */
+
+	/* A planned metadata write needs state before segments can send metadata. */
+	if (fdw_private != NIL && !resultRelInfo->ri_FdwState)
+		resultRelInfo->ri_FdwState =
+			InitForeignModify(resultRelInfo->ri_RelationDesc, fdw_private);
 }
 
 /*
@@ -629,7 +633,7 @@ pxfBeginForeignModify(ModifyTableState *mtstate,
  * 		of data in an external system
  */
 static PxfFdwModifyState *
-InitForeignModify(Relation relation)
+InitForeignModify(Relation relation, List *fdw_private)
 {
 	Oid			foreigntableid = RelationGetRelid(relation);
 	ForeignTable *rel = GetForeignTable(foreigntableid);
@@ -657,6 +661,11 @@ InitForeignModify(Relation relation)
 			ereport(ERROR,
 					(errcode(ERRCODE_FEATURE_NOT_SUPPORTED),
 					 errmsg("PXF extended commit currently requires HTTP")));
+
+		if (list_length(fdw_private) != 1)
+			ereport(ERROR,
+					(errcode(ERRCODE_FEATURE_NOT_SUPPORTED),
+					 errmsg("PXF extended commit requires a planned metadata queue")));
 
 		oldcontext = MemoryContextSwitchTo(CurTransactionContext);
 		pfree(options);
@@ -686,8 +695,12 @@ InitForeignModify(Relation relation)
 	MemoryContextRegisterResetCallback(CurrentMemoryContext, &pxfmstate->abort_callback);
 
 #ifdef LIBPQ_HAS_EXT_METADATA_COMMIT_V1
-	if (dispatch_only && IsExtCommitMetadata(options))
-		CALL_PQ_FN(PQCreateMetadataQueue, PXF_METADATA_QUEUE_ID);
+	if (IsExtCommitMetadata(options))
+	{
+		pxfmstate->metadata_queue_id = list_nth_int(fdw_private, 0);
+		if (dispatch_only)
+			CALL_PQ_FN(PQCreateMetadataQueue, pxfmstate->metadata_queue_id);
+	}
 #endif
 
 	if (!dispatch_only)
@@ -716,7 +729,7 @@ pxfExecForeignInsert(EState *estate,
 	if (!pxfmstate)
 	{
 		/* state has not been initialized yet, create and store it on the first call */
-		pxfmstate = InitForeignModify(resultRelInfo->ri_RelationDesc);
+		pxfmstate = InitForeignModify(resultRelInfo->ri_RelationDesc, NIL);
 		/* if initialization was a noop (ANALYZE case or execution on COORDINATOR, exit */
 		if (!pxfmstate)
 			return slot;
@@ -795,7 +808,7 @@ FinishForeignModify(PxfFdwModifyState *pxfmstate)
 		{
 			PxfBridgeCommitStart(pxfmstate);
 			PxfCollectMetadata(pxfmstate);
-			CALL_PQ_FN(PQDeleteMetadataQueue, PXF_METADATA_QUEUE_ID);
+			CALL_PQ_FN(PQDeleteMetadataQueue, pxfmstate->metadata_queue_id);
 		}
 		else if (Gp_role == GP_ROLE_EXECUTE)
 		{
@@ -804,7 +817,7 @@ FinishForeignModify(PxfFdwModifyState *pxfmstate)
 
 			if (PxfBridgeReceiveMetadata(pxfmstate, &buf) > 0)
 			{
-				CALL_PQ_FN(pq_metadatasend, buf.data, buf.len, PXF_METADATA_QUEUE_ID);
+				CALL_PQ_FN(pq_metadatasend, buf.data, buf.len, pxfmstate->metadata_queue_id);
 			}
 
 			pfree(buf.data);
@@ -1159,7 +1172,7 @@ PxfCollectMetadata(PxfFdwModifyState *pxfmstate)
 
 	initStringInfo(&fe_msgbuf);
 
-	CollectMetadata(&fe_msgbuf);
+	CollectMetadata(pxfmstate, &fe_msgbuf);
 
 	int			bytes_written = PxfBridgeWrite(pxfmstate, fe_msgbuf.data, fe_msgbuf.len);
 
@@ -1176,9 +1189,9 @@ PxfCollectMetadata(PxfFdwModifyState *pxfmstate)
 }
 
 static void
-CollectMetadata(StringInfo msgbuf)
+CollectMetadata(PxfFdwModifyState *pxfmstate, StringInfo msgbuf)
 {
-	ggMetadataChunkIterator it = CALL_PQ_FN(PQMetadataWalk, PXF_METADATA_QUEUE_ID);
+	ggMetadataChunkIterator it = CALL_PQ_FN(PQMetadataWalk, pxfmstate->metadata_queue_id);
 
 	for (; it; it = CALL_PQ_FN(PQgetNextMetadata, it))
 	{
