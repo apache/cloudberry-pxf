@@ -22,9 +22,19 @@ public class PxfJdbcProperties {
     public static final String PROPERTY_PREFIX = "pxf.jdbc";
 
     /**
+     * The property that turns the PostgreSQL credential checks on or off.
+     */
+    public static final String POSTGRES_HARDENING_PROPERTY = PROPERTY_PREFIX + ".postgres.hardening";
+
+    /**
      * Customizable settings for the connection pool through PXF
      */
     private Connection connection = new Connection();
+
+    /**
+     * Settings that apply only to PostgreSQL JDBC servers
+     */
+    private Postgres postgres = new Postgres();
 
     @Getter
     @Setter
@@ -53,5 +63,17 @@ public class PxfJdbcProperties {
          */
         @DurationUnit(ChronoUnit.HOURS)
         private Duration poolExpirationTimeout = Duration.ofHours(6);
+    }
+
+    @Getter
+    @Setter
+    public static class Postgres {
+
+        /**
+         * Enables additional security checks for PostgreSQL JDBC servers
+         * (enabled by default). Set to false to restore the behavior of
+         * earlier PXF versions.
+         */
+        private boolean hardening = true;
     }
 }

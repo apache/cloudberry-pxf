@@ -116,6 +116,8 @@ This procedure will typically be performed by the Apache Cloudberry administrato
     </configuration>
     ```
 
+    PXF requires both `jdbc.user` and `jdbc.password` (or the `user` and `password` URL parameters) for PostgreSQL servers. See [PostgreSQL Credential Requirements](../administering/configuring/jdbc-connector/jdbc_cfg.md#postgresql-credential-requirements).
+
 3. Synchronize the PXF server configuration to the Apache Cloudberry cluster:
 
     ``` shell

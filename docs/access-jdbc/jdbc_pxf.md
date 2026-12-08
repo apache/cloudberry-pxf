@@ -296,5 +296,7 @@ FORMAT 'CUSTOM' (FORMATTER='pxfwritable_export');
 ```
 > <b>Warning:</b> Credentials that you provide in this manner are visible as part of the external table definition. Do not use this method of passing credentials in a production environment.
 
+When `DB_URL` points to PostgreSQL, PXF requires a user name and a password from the server configuration, the DDL, or the URL. See [PostgreSQL Credential Requirements](../administering/configuring/jdbc-connector/jdbc_cfg.md#postgresql-credential-requirements).
+
 Refer to [Configuration Property Precedence](../administering/configuring/cfg_server.md#about-configuration-property-precedence) for detailed information about the precedence rules that PXF uses to obtain configuration property settings for an Apache Cloudberry user.
 
