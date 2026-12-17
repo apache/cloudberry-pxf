@@ -135,3 +135,11 @@ Perform the following procedure to configure the PXF host on each Apache Cloudbe
 
 5. Verify that PXF is running on the reconfigured host by invoking `http://<PXF_HOST>:<PXF_PORT>/actuator/health` to view PXF monitoring information as described in [About PXF Service Runtime Monitoring](../monitor_pxf.md#about-pxf-service-runtime-monitoring).
 
+
+### Draining one PXF instance
+
+A local `POST /pxf/drain` marks the instance unready and waits for admitted reads and writes to finish. While draining, the instance continues to serve `/pxf/stat_activity`, `/pxf/cancel_backend` and `/pxf/interrupt_backend` on its own address. Send the drain request over loopback. Draining lasts until the process exits.
+
+The response is HTTP 204 when all admitted operations finish. If `pxf.drain.timeout` (default `20s`) expires first, the response is HTTP 503 with an `activeRequests` count. Another drain call can wait again. In a Kubernetes Deployment, an exec preStop hook can run `curl --fail --request POST http://127.0.0.1:5888/pxf/drain` inside the container. Set the pod termination grace period long enough for both the hook and JVM shutdown.
+
+New reads and writes receive HTTP 503 with `X-PXF-Error-Code: DRAINING` before PXF opens the external resource. Updated extensions retry through the configured Service on a fresh connection, sharing the six-retry budget with refused TCP connections. A streaming write can retry while its entire prefix is still buffered. If the client has already discarded part of the upload, the SQL operation reports an error.
