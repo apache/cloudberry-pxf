@@ -15,6 +15,15 @@ ifndef PGXS
 endif
 include $(PGXS)
 
+# Cloudberry added disabled_nodes without changing the PostgreSQL major
+# version. Check the installed headers so older 3.x builds still work.
+has_disabled_nodes := $(shell \
+    echo 'static inline void probe(void) { create_foreignscan_path(NULL, NULL, NULL, 0, 0, 0, 0, NIL, NULL, NULL, NIL); }' | \
+    $(CC) $(CPPFLAGS) $(CFLAGS) -include postgres.h -include optimizer/pathnode.h \
+        -x c -fsyntax-only - 2>/dev/null && echo yes)
+ifeq ($(has_disabled_nodes),yes)
+override CPPFLAGS += -DPXF_HAVE_FOREIGNSCAN_DISABLED_NODES
+endif
 
 .PHONY: stage
 stage: pxf_fdw.so

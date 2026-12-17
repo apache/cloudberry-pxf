@@ -259,6 +259,9 @@ pxfGetForeignPaths(PlannerInfo *root,
 	path = create_foreignscan_path(root, baserel,
 								   NULL,	/* default pathtarget */
 								   baserel->rows,
+#ifdef PXF_HAVE_FOREIGNSCAN_DISABLED_NODES
+								   0,	/* no disabled nodes */
+#endif
 								   DEFAULT_PXF_FDW_STARTUP_COST,
 								   total_cost,
 								   NIL, /* no pathkeys */
