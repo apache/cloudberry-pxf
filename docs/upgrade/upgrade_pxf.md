@@ -103,6 +103,19 @@ Choose one of the following migration options:
 
 These changes apply to both `.avsc` and `.avro` schema files, for read and write operations. With a `file:avro` profile, schema paths are resolved relative to the required `pxf.fs.basePath` of the file server, just like data paths.
 
+### PostgreSQL JDBC Servers Require a User Name and a Password
+
+PXF now rejects queries to a PostgreSQL JDBC server (a `jdbc.url` that starts with `jdbc:postgresql:`) unless both a user name and a password are set, in the server configuration, in the table DDL, or in the URL itself. Earlier releases let the PostgreSQL JDBC driver read a password from the `.pgpass` file of the PXF operating system user, or connect without a password when the PostgreSQL server allowed it. Affected queries now fail with `PostgreSQL JDBC user has not been set` or `PostgreSQL JDBC password has not been set`.
+
+Before you start the upgraded PXF, check the `jdbc-site.xml` and `<cloudberry_user_name>-user.xml` files of every server whose `jdbc.url` starts with `jdbc:postgresql:`, and the `DB_URL` options of external and foreign tables:
+
+- If the server relies on a `.pgpass` file, move the password into `jdbc.password` in the server configuration and remove the `.pgpass` entry. If you want to keep passwords in `.pgpass`, set `pxf.jdbc.postgres.hardening=false` in `$PXF_BASE/conf/pxf-application.properties` instead.
+- If the PostgreSQL server authenticates PXF without a password (for example, with `trust`, `cert`, or Kerberos authentication), set `pxf.jdbc.postgres.hardening=false`.
+
+The setting applies to every PostgreSQL server of the PXF Service.
+
+Run `pxf cluster sync` before restarting PXF. See [PostgreSQL Credential Requirements](../administering/configuring/jdbc-connector/jdbc_cfg.md#postgresql-credential-requirements).
+
 ### JDBC Named Queries
 
 JDBC named query files must now reside directly in `$PXF_BASE/servers/<server_name>/`. Query names containing `/`, `\`, `:`, or null characters, and symbolic links to files outside that directory, are rejected.

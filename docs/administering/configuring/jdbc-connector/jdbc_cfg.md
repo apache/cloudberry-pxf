@@ -38,6 +38,24 @@ The required properties in the `jdbc-site.xml` server template file follow:
 
 > <b>Note:</b> When you configure a PXF JDBC server, you specify the external database user credentials to PXF in clear text in a configuration file.
 
+### PostgreSQL Credential Requirements
+
+When `jdbc.url` starts with `jdbc:postgresql:`, PXF requires both a user name and a password. PXF takes each of them from either of these places:
+
+- The `jdbc.user` and `jdbc.password` properties, set in `jdbc-site.xml`, in a `<cloudberry_user_name>-user.xml` file.
+- The `USER` and `PASS` custom options in the table DDL. When [JDBC user impersonation](#jdbc-user-impersonation) is active, the user name is the name of the Apache Cloudberry user.
+- The `user` and `password` parameters of the URL itself, for example `jdbc:postgresql://pgserverhost:5432/pgtestdb?user=pxfuser1&password=changeme`.
+
+An empty value counts as not set. If either value is missing, PXF rejects the query with the error `PostgreSQL JDBC user has not been set` or `PostgreSQL JDBC password has not been set`. JDBC URLs for other databases are not checked.
+
+If you want to keep PostgreSQL passwords in the password file (`~/.pgpass`, or the file named by `PGPASSFILE`) of the operating system user that runs PXF, or if the PostgreSQL server authenticates PXF without a password (for example, with `trust`, `cert`, or Kerberos authentication), turn the check off by setting `pxf.jdbc.postgres.hardening` to `false` in `$PXF_BASE/conf/pxf-application.properties`:
+
+```properties
+pxf.jdbc.postgres.hardening=false
+```
+
+Then synchronize the configuration and restart PXF as described in [Modifying the PXF Configuration](../config_files.md#modifying-the-pxf-configuration). The setting applies to every PostgreSQL server of the PXF Service, and PXF then behaves as earlier releases did: when no password is set, the PostgreSQL JDBC driver looks one up in the password file.
+
 ### Connection-Level Properties
 
 To set additional JDBC connection-level properties, add `jdbc.connection.property.<CPROP_NAME>` properties to `jdbc-site.xml`. PXF passes these properties to the JDBC driver when it establishes the connection to the external SQL database (`DriverManager.getConnection()`).

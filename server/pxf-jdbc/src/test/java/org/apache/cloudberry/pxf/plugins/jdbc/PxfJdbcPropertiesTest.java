@@ -24,6 +24,20 @@ class PxfJdbcPropertiesTest {
         assertThat(this.properties.getConnection().getCleanupSleepInterval()).isEqualTo(Duration.ofMinutes(5));
         assertThat(this.properties.getConnection().getCleanupTimeout()).isEqualTo(Duration.ofHours(24));
         assertThat(this.properties.getConnection().getPoolExpirationTimeout()).isEqualTo(Duration.ofHours(6));
+        assertNotNull(properties.getPostgres());
+        assertThat(this.properties.getPostgres().isHardening()).isTrue();
+    }
+
+    @Test
+    void testPostgresHardeningBinding() {
+        bind(PxfJdbcProperties.POSTGRES_HARDENING_PROPERTY, "false");
+        assertThat(this.properties.getPostgres().isHardening()).isFalse();
+
+        bind(PxfJdbcProperties.POSTGRES_HARDENING_PROPERTY, "true");
+        assertThat(this.properties.getPostgres().isHardening()).isTrue();
+
+        bind(PxfJdbcProperties.POSTGRES_HARDENING_PROPERTY, "off");
+        assertThat(this.properties.getPostgres().isHardening()).isFalse();
     }
 
     @Test
