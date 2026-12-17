@@ -13,6 +13,7 @@ PGXS := $(shell $(PG_CONFIG) --pgxs)
 ifndef PGXS
     $(error Make sure the Cloudberry installation binaries are in your PATH. i.e. export PATH=<path to your Cloudberry installation>/bin:$$PATH)
 endif
+PG_CPPFLAGS += -I$(shell $(PG_CONFIG) --includedir)
 include $(PGXS)
 
 
@@ -31,3 +32,10 @@ clean-all: clean
 
 .PHONY: test
 test: install installcheck
+
+# The metadata protocol needs a Cloudberry build with the metadata queue API
+# and an isolation2 harness from that build's source tree.
+.PHONY: installcheck-metadata
+installcheck-metadata:
+	$(MAKE) -C isolation2 isolationcheck ISOLATION2_ROOT="$(ISOLATION2_ROOT)" \
+		PG_CONFIG="$(PG_CONFIG)" CC="$(CC)"

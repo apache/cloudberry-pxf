@@ -23,3 +23,9 @@ To compile the PXF foreign data wrapper, we need a Cloudberry installation and l
 ## Regression
 
     make installcheck
+
+The extended commit isolation test requires a Cloudberry build with
+`LIBPQ_HAS_EXT_METADATA_COMMIT_V1` and a running cluster from that build.
+The test starts its own HTTP PXF mock on port 5889.
+
+    make installcheck-metadata ISOLATION2_ROOT=/path/to/cloudberry/src/test/isolation2
