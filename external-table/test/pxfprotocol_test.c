@@ -34,7 +34,6 @@
 /* include mock files */
 #include "mock/pxfbridge_mock.c"
 #include "mock/pxfuriparser_mock.c"
-#include "mock/pxffragment_mock.c"
 #include "mock/pxffilters_mock.c"
 
 char *uri_no_profile = "pxf://default/tmp/dummy1?FRAGMENTER=xxx&RESOLVER=yyy&ACCESSOR=zzz";
@@ -108,13 +107,6 @@ test_pxfprotocol_import_first_call(void **state)
 
 	expect_string(parseGPHDUri, uri_str, uri_param);
 	will_return(parseGPHDUri, gphd_uri);
-
-	/* set mock behavior for set fragments */
-	gphd_uri->fragments = palloc0(sizeof(List));
-	expect_value(get_fragments, uri, gphd_uri);
-	expect_value(get_fragments, relation, relation);
-	will_assign_memory(get_fragments, uri, gphd_uri, sizeof(GPHDUri));
-	will_be_called(get_fragments);
 
 	/* set mock behavior for bridge import start -- nothing here */
 	expect_any(gpbridge_import_start, context);
