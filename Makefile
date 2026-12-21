@@ -35,9 +35,10 @@ else
 	@echo "Skipping building external-table extension because $(SKIP_EXTERNAL_TABLE_BUILD_REASON)"
 endif
 
+fdw:
 ifeq ($(SKIP_FDW_BUILD_REASON),)
 	@echo "===> Compiling [$@] module <==="
-	make -C fdw
+	make -C $@
 else
 	@echo "Skipping building FDW extension because $(SKIP_FDW_BUILD_REASON)"
 endif
