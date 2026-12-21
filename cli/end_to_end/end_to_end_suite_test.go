@@ -1,6 +1,7 @@
 package end_to_end_test
 
 import (
+	"os"
 	"os/exec"
 	"testing"
 
@@ -44,6 +45,15 @@ var _ = Describe("pxf-cli", func() {
 	It("returns help when --version flag is given", func() {
 		output := runCli(pxfCliPath, "--version")
 		Expect(output).To(ContainSubstring("PXF version"))
+	})
+
+	It("warns about cluster reset without a database connection", func() {
+		command := exec.Command(pxfCliPath, "cluster", "reset")
+		command.Env = append(os.Environ(), "PGHOST="+GinkgoT().TempDir(), "PXF_HOME=")
+		output, err := command.CombinedOutput()
+
+		Expect(err).NotTo(HaveOccurred(), string(output))
+		Expect(string(output)).To(Equal("Warning: pxf cluster reset is deprecated and will be removed in a future release of PXF.\n"))
 	})
 
 	It("returns help when invalid cluster arg is given", func() {
