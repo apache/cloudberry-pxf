@@ -32,8 +32,6 @@
 #include "../src/pxfutils.c"
 #include "../src/pxfuriparser.c"
 
-#include "mock/pxffragment_mock.c"
-
 static void test_parseGPHDUri_helper(const char *uri, const char *message);
 
 static char uri[] = "pxf://some/path/and/table.tbl?FRAGMENTER=SomeFragmenter&ACCESSOR=SomeAccessor&RESOLVER=SomeResolver&ANALYZER=SomeAnalyzer";
