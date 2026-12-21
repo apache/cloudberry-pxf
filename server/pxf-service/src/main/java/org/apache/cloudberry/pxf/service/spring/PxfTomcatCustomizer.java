@@ -33,6 +33,8 @@ public class PxfTomcatCustomizer implements
             ProtocolHandler handler = connector.getProtocolHandler();
             if (handler instanceof AbstractHttp11Protocol) {
                 AbstractHttp11Protocol<?> protocolHandler = (AbstractHttp11Protocol<?>) handler;
+                // Let a draining server reject a POST before inviting the client to send its body.
+                protocolHandler.setContinueResponseTiming("onRead");
                 protocolHandler.setMaxHeaderCount(serverProperties.getTomcat().getMaxHeaderCount());
                 protocolHandler.setDisableUploadTimeout(serverProperties.getTomcat().isDisableUploadTimeout());
                 protocolHandler.setConnectionUploadTimeout((int) serverProperties.getTomcat().getConnectionUploadTimeout().toMillis());

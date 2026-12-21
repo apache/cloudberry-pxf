@@ -35,6 +35,8 @@
 #include <curl/curl.h>
 #undef CURL_DISABLE_TYPECHECK
 
+#include "../external-table/src/churl_retry.h"
+
 /*
  * internal buffer for libchurl internal context
  */
@@ -70,6 +72,8 @@ typedef struct churl_handle
 	 * int
 	 */
 	int			curl_still_running;
+	CURLcode	transfer_result;
+	int			connect_retries;
 
 	/* internal buffer for download */
 	churl_buffer *download_buffer;
@@ -77,10 +81,9 @@ typedef struct churl_handle
 	/* internal buffer for upload */
 	churl_buffer *upload_buffer;
 
-	/*
-	 * holds http error code returned from remote server
-	 */
-	char	   *last_http_reponse;
+	churl_response_state response_state;
+	/* Once a flushed upload buffer is reused, its prefix cannot be replayed. */
+	bool		upload_prefix_discarded;
 
 	/* true on upload, false on download */
 	bool		upload;
@@ -98,7 +101,7 @@ churl_context *churl_new_context(void);
 static void		create_curl_handle(churl_context *context);
 static void		set_curl_option(churl_context *context, CURLoption option, const void *data);
 static size_t	read_callback(void *ptr, size_t size, size_t nmemb, void *userdata);
-static void		setup_multi_handle(churl_context *context);
+static void		add_curl_handle(churl_context *context);
 static void		multi_perform(churl_context *context);
 static bool		internal_buffer_large_enough(churl_buffer *buffer, size_t required);
 static void		flush_internal_buffer(churl_context *context);
@@ -115,9 +118,7 @@ static void		churl_headers_set(churl_context *context, CHURL_HEADERS settings);
 static void		check_response_status(churl_context *context);
 static void		check_response_code(churl_context *context);
 static void		check_response(churl_context *context);
-static void		clear_error_buffer(churl_context *context);
 static size_t	header_callback(char *buffer, size_t size, size_t nitems, void *userp);
-static void		free_http_response(churl_context *context);
 static void		compact_internal_buffer(churl_buffer *buffer);
 static void		realloc_internal_buffer(churl_buffer *buffer, size_t required);
 static bool		handle_special_error(long response, StringInfo err);
@@ -350,7 +351,6 @@ churl_init(const char *url, CHURL_HEADERS headers)
 	churl_context *context = churl_new_context();
 
 	create_curl_handle(context);
-	clear_error_buffer(context);
 
 /* Required for resolving localhost on some docker environments that
  * had intermittent networking issues when using pxf on HAWQ.
@@ -398,7 +398,8 @@ churl_init_upload(const char *url, CHURL_HEADERS headers)
 	churl_headers_append(headers, "Transfer-Encoding", "chunked");
 	churl_headers_append(headers, "Expect", "100-continue");
 
-	setup_multi_handle(context);
+	add_curl_handle(context);
+	multi_perform(context);
 	return (CHURL_HANDLE) context;
 }
 
@@ -409,7 +410,8 @@ churl_init_download(const char *url, CHURL_HEADERS headers)
 
 	context->upload = false;
 
-	setup_multi_handle(context);
+	add_curl_handle(context);
+	multi_perform(context);
 	return (CHURL_HANDLE) context;
 }
 
@@ -431,7 +433,11 @@ churl_download_restart(CHURL_HANDLE handle, const char *url, CHURL_HEADERS heade
 		churl_headers_set(context, headers);
 
 	/* restart */
-	setup_multi_handle(context);
+	context->response_state = CHURL_OTHER_RESPONSE;
+	context->connect_retries = 0;
+	context->transfer_result = CURLE_OK;
+	add_curl_handle(context);
+	multi_perform(context);
 }
 
 /*
@@ -538,14 +544,6 @@ churl_new_context()
 }
 
 static void
-clear_error_buffer(churl_context *context)
-{
-	if (!context)
-		return;
-	context->curl_error_buffer[0] = 0;
-}
-
-static void
 create_curl_handle(churl_context *context)
 {
 	context->curl_handle = curl_easy_init();
@@ -586,7 +584,7 @@ read_callback(void *ptr, size_t size, size_t nmemb, void *userdata)
  * Setups the libcurl multi API
  */
 static void
-setup_multi_handle(churl_context *context)
+add_curl_handle(churl_context *context)
 {
 	int			curl_error;
 
@@ -601,8 +599,6 @@ setup_multi_handle(churl_context *context)
 		if (CURLM_CALL_MULTI_PERFORM != curl_error)
 			elog(ERROR, "internal error: curl_multi_add_handle failed (%d - %s)",
 				 curl_error, curl_easy_strerror(curl_error));
-
-	multi_perform(context);
 }
 
 /*
@@ -614,14 +610,48 @@ setup_multi_handle(churl_context *context)
 static void
 multi_perform(churl_context *context)
 {
-	int			curl_error;
+	for (;;)
+	{
+		CURLMcode	curl_error;
+		CURLMsg    *msg;
+		int			msgs_left;
+		bool		draining;
 
-	while (CURLM_CALL_MULTI_PERFORM ==
-		   (curl_error = curl_multi_perform(context->multi_handle, &context->curl_still_running)));
+		do
+		{
+			curl_error = curl_multi_perform(context->multi_handle, &context->curl_still_running);
+		} while (curl_error == CURLM_CALL_MULTI_PERFORM);
+		if (curl_error != CURLM_OK)
+			elog(ERROR, "internal error: curl_multi_perform failed (%d - %s)",
+				 curl_error, curl_multi_strerror(curl_error));
 
-	if (curl_error != CURLM_OK)
-		elog(ERROR, "internal error: curl_multi_perform failed (%d - %s)",
-			 curl_error, curl_easy_strerror(curl_error));
+		if (context->curl_still_running)
+			return;
+
+		/* Each multi handle drives a single transfer. */
+		msg = curl_multi_info_read(context->multi_handle, &msgs_left);
+		if (!msg || msg->msg != CURLMSG_DONE)
+			return;
+		draining = context->response_state == CHURL_DRAINING_RESPONSE &&
+			msg->data.result == CURLE_OK && !context->upload_prefix_discarded;
+		if (!wait_for_pxf_retry(context->curl_handle, msg->data.result, draining, context->connect_retries))
+		{
+			context->transfer_result = msg->data.result;
+			return;
+		}
+
+		context->connect_retries++;
+		multi_remove_handle(context);
+		if (draining)
+		{
+			/* Keep the queued input and let the Service select a new backend. */
+			context->upload_buffer->bot = 0;
+			set_curl_option(context, CURLOPT_FRESH_CONNECT, (const void *) 1L);
+		}
+		context->response_state = CHURL_OTHER_RESPONSE;
+		context->curl_error_buffer[0] = '\0';
+		add_curl_handle(context);
+	}
 }
 
 static bool
@@ -639,7 +669,8 @@ flush_internal_buffer(churl_context *context)
 		return;
 
 	while ((context->curl_still_running != 0) &&
-		   ((context_buffer->top - context_buffer->bot) > 0))
+		   ((context_buffer->top - context_buffer->bot) > 0 ||
+			context->response_state != CHURL_OTHER_RESPONSE))
 	{
 		/*
 		 * Allow canceling a query while waiting for input from remote service
@@ -655,6 +686,7 @@ flush_internal_buffer(churl_context *context)
 		((context_buffer->top - context_buffer->bot) > 0))
 		elog(ERROR, "failed sending to remote component %s", get_dest_address(context->curl_handle));
 
+	context->upload_prefix_discarded = true;
 	context_buffer->top = 0;
 	context_buffer->bot = 0;
 }
@@ -783,6 +815,9 @@ write_callback(char *buffer, size_t size, size_t nitems, void *userp)
 	churl_buffer *context_buffer = context->download_buffer;
 	const int	nbytes = size * nitems;
 
+	if (context->response_state == CHURL_DRAINING_RESPONSE)
+		return nbytes;
+
 	if (!internal_buffer_large_enough(context_buffer, nbytes))
 	{
 		compact_internal_buffer(context_buffer);
@@ -888,54 +923,40 @@ check_response(churl_context *context)
 static void
 check_response_status(churl_context *context)
 {
-	CURLMsg    *msg;			/* for picking up messages with the transfer
-								 * status */
-	int			msgs_left;		/* how many messages are left */
-	long		status;
+	CURLcode	status = context->transfer_result;
+	char	   *addr;
+	StringInfoData err;
 
-	while ((msg = curl_multi_info_read(context->multi_handle, &msgs_left)))
+	if (status == CURLE_OK)
+		return;
+
+	addr = get_dest_address(context->curl_handle);
+	initStringInfo(&err);
+
+	/* if the request did not complete correctly, show the error
+	 * information. If no detailed error information was written to errbuf
+	 * show the more generic information from curl_easy_strerror instead.
+	 */
+
+	appendStringInfo(&err, "transfer error (%d): %s",
+					 status, curl_easy_strerror(status));
+
+	if (addr)
 	{
-		int			i = 0;
+		appendStringInfo(&err, " from %s", addr);
+		pfree(addr);
+	}
 
-		/* CURLMSG_DONE is the only possible status. */
-		if (msg->msg != CURLMSG_DONE)
-			continue;
-		if (CURLE_OK != (status = msg->data.result))
-		{
-			char	   *addr = get_dest_address(msg->easy_handle);
-			StringInfoData err;
-
-			initStringInfo(&err);
-
-			/* if the request did not complete correctly, show the error
-			 * information. If no detailed error information was written to errbuf
-			 * show the more generic information from curl_easy_strerror instead.
-			 */
-
-			appendStringInfo(&err, "transfer error (%ld): %s",
-							 status, curl_easy_strerror(status));
-
-			if (addr)
-			{
-				appendStringInfo(&err, " from %s", addr);
-				pfree(addr);
-			}
-
-			size_t len = strlen(context->curl_error_buffer);
-			if (len > 0)
-			{
-				ereport(ERROR,
-					(errmsg("%s", err.data),
-					errdetail("curl error buffer: %s", context->curl_error_buffer)));
-			}
-			else
-			{
-				ereport(ERROR,
-					(errmsg("%s", err.data)));
-			}
-		}
-		ereport(DEBUG2,
-			(errmsg("check_response_status: msg %d done with status OK", i++)));
+	if (context->curl_error_buffer[0] != '\0')
+	{
+		ereport(ERROR,
+			(errmsg("%s", err.data),
+			errdetail("curl error buffer: %s", context->curl_error_buffer)));
+	}
+	else
+	{
+		ereport(ERROR,
+			(errmsg("%s", err.data)));
 	}
 }
 
@@ -982,7 +1003,9 @@ check_response_code(churl_context *context)
 			appendStringInfo(&err, "(%ld)", response_code);
 		}
 
-		if (!handle_special_error(response_code, &err))
+		if (context->response_state == CHURL_DRAINING_RESPONSE)
+			appendStringInfoString(&err, ": PXF server is draining");
+		else if (!handle_special_error(response_code, &err))
 		{
 			/*
 			 * add detailed error message from the http response.
@@ -1023,8 +1046,6 @@ check_response_code(churl_context *context)
 				errmsg("%s", err.data)));
 		}
 	}
-
-	free_http_response(context);
 }
 
 /*
@@ -1283,36 +1304,14 @@ get_http_error_msg(long http_ret_code, char *msg, char *curl_error_buffer, char 
 	return msg;
 }
 
-static void
-free_http_response(churl_context *context)
-{
-	if (!context->last_http_reponse)
-		return;
-
-	pfree(context->last_http_reponse);
-	context->last_http_reponse = NULL;
-}
-
-/*
- * Called during a perform by libcurl on either download or an upload.
- * Stores the first line of the header for error reporting
- */
 static size_t
 header_callback(char *buffer, size_t size, size_t nitems, void *userp)
 {
-	const int	nbytes = size * nitems;
 	churl_context *context = (churl_context *) userp;
+	size_t		length = size * nitems;
 
-	if (context->last_http_reponse)
-		return nbytes;
-
-	char	   *p = palloc(nbytes + 1);
-
-	memcpy(p, buffer, nbytes);
-	p[nbytes] = 0;
-	context->last_http_reponse = p;
-
-	return nbytes;
+	context->response_state = churl_response_header(context->response_state, buffer, length);
+	return length;
 }
 
 static void
