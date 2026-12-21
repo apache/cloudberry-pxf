@@ -39,7 +39,7 @@ typedef void *CHURL_HANDLE;
  * churl_headers_append(http_headers, "a", "b");
  * churl_headers_append(http_headers, "c", "d");
  *
- * CHURL_HANDLE churl = churl_init_upload("http://127.0.0.1:12345", http_headers);
+ * CHURL_HANDLE churl = churl_init_upload("http://127.0.0.1:12345", 12345, http_headers);
  * while(have_stuff_to_write())
  * {
  *     churl_write(churl);
@@ -55,7 +55,7 @@ typedef void *CHURL_HANDLE;
  * churl_headers_append(http_headers, "a", "b");
  * churl_headers_append(http_headers, "c", "d");
  *
- * CHURL_HANDLE churl = churl_init_download("http://127.0.0.1:12345", http_headers);
+ * CHURL_HANDLE churl = churl_init_download("http://127.0.0.1:12345", 12345, http_headers);
  *
  * char buf[64 * 1024];
  * size_t n = 0;
@@ -101,16 +101,16 @@ void		churl_headers_remove(CHURL_HEADERS headers, const char *key, bool has_valu
 void		churl_headers_cleanup(CHURL_HEADERS headers);
 
 /*
- * Start an upload to url
+ * Start an upload to url, using port for the localhost resolve entry.
  * returns a handle to churl transfer
  */
-CHURL_HANDLE churl_init_upload(const char *url, CHURL_HEADERS headers);
+CHURL_HANDLE churl_init_upload(const char *url, int port, CHURL_HEADERS headers);
 
 /*
- * Start a download to url
+ * Start a download to url, using port for the localhost resolve entry.
  * returns a handle to churl transfer
  */
-CHURL_HANDLE churl_init_download(const char *url, CHURL_HEADERS headers);
+CHURL_HANDLE churl_init_download(const char *url, int port, CHURL_HEADERS headers);
 
 /*
  * Restart a session to a new URL

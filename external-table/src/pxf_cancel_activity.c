@@ -85,7 +85,7 @@ fetch_backend_control_body(const char *endpoint, int32 session_id)
 	elog(DEBUG2, "%s: segment %d requesting %s for session %d",
 		 endpoint, GpIdentity.segindex, uri.data, session_id);
 
-	handle = churl_init_download(uri.data, headers);
+	handle = churl_init_download(uri.data, get_pxf_port(), headers);
 
 	/* read some bytes to make sure the connection is established */
 	churl_read_check_connectivity(handle);

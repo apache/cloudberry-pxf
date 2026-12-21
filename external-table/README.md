@@ -99,14 +99,14 @@ tests located in the `regress` directory.
     - Select from a readable table with and without projection and/or predicates
     - Insert into a writable table
 
-3. After exiting `psql`, you should find `*.gcda` and `*.gcno` files in the `src/` directory
+3. After exiting `psql`, you should find `*.gcda` and `*.gcno` files in `src/`. The `libchurl` coverage files are in the extension directory.
 
     ```bash
-    $ ls -l src/*.gc*
+    $ ls -l src/*.gc* libchurl.gc*
     -rw------- 1 bboyle bboyle  2796 Sep  2 14:47 src/gpdbwritableformatter.gcda
     -rw-r--r-- 1 bboyle bboyle 36308 Sep  2 14:47 src/gpdbwritableformatter.gcno
-    -rw------- 1 bboyle bboyle  4672 Sep  2 14:47 src/libchurl.gcda
-    -rw-r--r-- 1 bboyle bboyle 44172 Sep  2 14:47 src/libchurl.gcno
+    -rw------- 1 bboyle bboyle  4672 Sep  2 14:47 libchurl.gcda
+    -rw-r--r-- 1 bboyle bboyle 44172 Sep  2 14:47 libchurl.gcno
     -rw------- 1 bboyle bboyle   724 Sep  2 14:47 src/pxfbridge.gcda
     -rw-r--r-- 1 bboyle bboyle  5888 Sep  2 14:47 src/pxfbridge.gcno
     -rw------- 1 bboyle bboyle  3732 Sep  2 14:47 src/pxffilters.gcda

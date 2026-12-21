@@ -4,6 +4,8 @@ include $(top_builddir)/src/Makefile.global
 
 TARGETS= libchurl pxfprotocol pxfbridge pxfheaders pxfuriparser pxfutils pxffragment pxffilters
 
+override CPPFLAGS += -I$(CURDIR)/../../common
+
 include $(top_builddir)/src/backend/mock.mk
 
 pxfheaders.t: $(MOCK_DIR)/backend/access/external/fileam_mock.o $(MOCK_DIR)/backend/catalog/pg_exttable_mock.o

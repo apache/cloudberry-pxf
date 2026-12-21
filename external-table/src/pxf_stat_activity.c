@@ -79,7 +79,7 @@ fetch_stat_activity_body(void)
 	elog(DEBUG2, "pxf_stat_activity: segment %d requesting %s",
 		 GpIdentity.segindex, uri.data);
 
-	handle = churl_init_download(uri.data, headers);
+	handle = churl_init_download(uri.data, get_pxf_port(), headers);
 
 	/* read some bytes to make sure the connection is established */
 	churl_read_check_connectivity(handle);
