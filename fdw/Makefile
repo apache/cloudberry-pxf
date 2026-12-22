@@ -5,8 +5,8 @@ OBJS        = pxf_fdw.o pxf_bridge.o pxf_deparse.o pxf_filter.o pxf_header.o pxf
 REGRESS     = pxf_fdw_wrapper pxf_fdw_server pxf_fdw_user_mapping pxf_fdw_foreign_table
 SHLIB_LINK += -lcurl
 
-PXF_API_VERSION := $(shell cat ../api_version)
-PG_CPPFLAGS     := -DPXF_API_VERSION=\"$(PXF_API_VERSION)\" -I$(CURDIR)/../common
+PXF_API_VERSION = $(shell cat $(srcdir)/../api_version)
+PG_CPPFLAGS     = -DPXF_API_VERSION=\"$(PXF_API_VERSION)\" -I$(srcdir)/../common
 
 PG_CONFIG ?= pg_config
 PGXS := $(shell $(PG_CONFIG) --pgxs)

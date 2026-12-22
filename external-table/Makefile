@@ -5,8 +5,8 @@ OBJS        = src/pxfprotocol.o src/pxfbridge.o src/pxfuriparser.o libchurl.o sr
 REGRESS     = setup pxf pxfinvalid
 SHLIB_LINK += -lcurl
 
-PXF_API_VERSION := $(shell cat ../api_version)
-PG_CPPFLAGS     := -DPXF_API_VERSION=\"$(PXF_API_VERSION)\" -I$(CURDIR)/../common
+PXF_API_VERSION = $(shell cat $(srcdir)/../api_version)
+PG_CPPFLAGS     = -DPXF_API_VERSION=\"$(PXF_API_VERSION)\" -I$(srcdir)/../common
 
 PG_CONFIG ?= pg_config
 PGXS := $(shell $(PG_CONFIG) --pgxs)

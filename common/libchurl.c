@@ -652,7 +652,14 @@ flush_internal_buffer(churl_context *context)
 
 	if ((context->curl_still_running == 0) &&
 		((context_buffer->top - context_buffer->bot) > 0))
-		elog(ERROR, "failed sending to remote component %s", get_dest_address(context->curl_handle));
+	{
+		char	   *addr = get_dest_address(context->curl_handle);
+
+		if (addr)
+			elog(ERROR, "failed sending to remote component %s", addr);
+		else
+			elog(ERROR, "failed sending to remote component");
+	}
 
 	context_buffer->top = 0;
 	context_buffer->bot = 0;
