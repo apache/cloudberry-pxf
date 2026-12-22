@@ -60,7 +60,6 @@
             <exclude>external-table/test/mock/**</exclude>
             <exclude>external-table/test/pxfutils_test.c</exclude>
             <exclude>external-table/test/libchurl_test.c</exclude>
-            <exclude>external-table/test/pxffragment_test.c</exclude>
             <exclude>external-table/pxf.control</exclude>
             <exclude>external-table/Makefile</exclude>
             <exclude>external-table/pxf--1.0--2.0.sql</exclude>
