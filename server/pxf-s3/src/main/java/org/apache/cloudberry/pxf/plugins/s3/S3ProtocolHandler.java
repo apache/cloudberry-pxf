@@ -134,6 +134,19 @@ public class S3ProtocolHandler implements ProtocolHandler {
     }
 
     /**
+     * Determine if the HdfsFileFragmenter should be used for JSON filetypes.
+     * This determination is dictated by the SPLIT_BY_FILE parameter which is provided in the LOCATION uri.
+     *
+     * @param context the request context
+     * @return true if the HdfsFileFragmenter should be used, false otherwise
+     */
+    private boolean useFileReadForJson(RequestContext context) {
+        boolean JsonFormat = StringUtils.equalsIgnoreCase("JSON", context.getFormat());
+        boolean splitByFile = context.getOption("split_by_file", false);
+        return JsonFormat && splitByFile;
+    }
+
+    /**
      * For CSV or TEXT files, it returns true if the file has headers
      *
      * @param context the request context
