@@ -4,7 +4,9 @@ include $(top_builddir)/src/Makefile.global
 
 TARGETS= libchurl pxfprotocol pxfbridge pxfheaders pxfuriparser pxfutils pxffragment pxffilters
 
-override CPPFLAGS += -I$(CURDIR)/../../common
+# Set PXF_COMMON_DIR to the PXF checkout's common directory when testing from gpcontrib/pxf.
+PXF_COMMON_DIR ?= $(CURDIR)/../../common
+override CPPFLAGS += -I"$(PXF_COMMON_DIR)"
 
 include $(top_builddir)/src/backend/mock.mk
 

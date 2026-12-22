@@ -10,7 +10,7 @@
 #define UNIT_TESTING
 
 /* include unit under test */
-#include "../../common/libchurl.c"
+#include "libchurl.c"
 
 /* include mock files */
 #include "mock/curl_mock.c"
