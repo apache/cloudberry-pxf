@@ -97,6 +97,9 @@ public class PXFCloudberryContainer extends GenericContainer<PXFCloudberryContai
             .withStartupTimeout(Duration.ofMinutes(25))
             // Copy directories to the container at runtime:
             .withCopyToContainer(
+                    MountableFile.forHostPath(root.resolve("common").toString()),
+                    CONTAINER_REPO_DIR + "/common")
+            .withCopyToContainer(
                     MountableFile.forHostPath(root.resolve("external-table").toString()),
                     CONTAINER_REPO_DIR + "/external-table")
             .withCopyToContainer(

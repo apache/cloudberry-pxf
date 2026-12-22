@@ -40,6 +40,7 @@ This project is derived from [greenplum/pxf](https://github.com/greenplum-db/pxf
 
 * `external-table/` : Contains the Cloudberry extension implementing an External Table protocol handler
 * `fdw/` : Contains the Cloudberry extension implementing a Foreign Data Wrapper (FDW) for PXF
+* `common/` : Contains the libcurl transport shared by the external-table and FDW extensions
 * `server/` : Contains the server side code of PXF along with the PXF Service and all the Plugins
 * `cli/` : Contains command line interface code for PXF
 * `automation/` : Contains the automation and integration tests for PXF against the various datasources
