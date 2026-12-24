@@ -18,6 +18,7 @@
  */
 
 #include "libchurl.h"
+#include "lib/stringinfo.h"
 #include "miscadmin.h"
 #include "utils/builtins.h"
 #include "utils/fmgroids.h"
@@ -344,7 +345,7 @@ log_curl_debug(CURL *handle, curl_infotype type, char *data, size_t size, void *
 }
 
 static CHURL_HANDLE
-churl_init(const char *url, CHURL_HEADERS headers)
+churl_init(const char *url, int port, CHURL_HEADERS headers)
 {
 	churl_context *context = churl_new_context();
 
@@ -359,7 +360,7 @@ churl_init(const char *url, CHURL_HEADERS headers)
 		struct curl_slist *resolve_hosts = NULL;
 		char	   *pxf_host_entry = (char *) palloc0(LOCAL_HOST_RESOLVE_STRING_MAX_LENGTH);
 
-		snprintf(pxf_host_entry, LOCAL_HOST_RESOLVE_STRING_MAX_LENGTH, LOCAL_HOST_RESOLVE_STRING_FORMAT, get_pxf_port());
+		snprintf(pxf_host_entry, LOCAL_HOST_RESOLVE_STRING_MAX_LENGTH, LOCAL_HOST_RESOLVE_STRING_FORMAT, port);
 		elog(DEBUG3, "adding CURLOPT_RESOLVE with entry '%s'", pxf_host_entry);
 		resolve_hosts = curl_slist_append(NULL, pxf_host_entry);
 		set_curl_option(context, CURLOPT_RESOLVE, resolve_hosts);
@@ -383,9 +384,9 @@ churl_init(const char *url, CHURL_HEADERS headers)
 }
 
 CHURL_HANDLE
-churl_init_upload(const char *url, CHURL_HEADERS headers)
+churl_init_upload(const char *url, int port, CHURL_HEADERS headers)
 {
-	churl_context *context = churl_init(url, headers);
+	churl_context *context = churl_init(url, port, headers);
 
 	context->upload = true;
 
@@ -401,9 +402,9 @@ churl_init_upload(const char *url, CHURL_HEADERS headers)
 }
 
 CHURL_HANDLE
-churl_init_download(const char *url, CHURL_HEADERS headers)
+churl_init_download(const char *url, int port, CHURL_HEADERS headers)
 {
-	churl_context *context = churl_init(url, headers);
+	churl_context *context = churl_init(url, port, headers);
 
 	context->upload = false;
 
@@ -651,7 +652,14 @@ flush_internal_buffer(churl_context *context)
 
 	if ((context->curl_still_running == 0) &&
 		((context_buffer->top - context_buffer->bot) > 0))
-		elog(ERROR, "failed sending to remote component %s", get_dest_address(context->curl_handle));
+	{
+		char	   *addr = get_dest_address(context->curl_handle);
+
+		if (addr)
+			elog(ERROR, "failed sending to remote component %s", addr);
+		else
+			elog(ERROR, "failed sending to remote component");
+	}
 
 	context_buffer->top = 0;
 	context_buffer->bot = 0;
@@ -659,20 +667,22 @@ flush_internal_buffer(churl_context *context)
 
 /*
  * Returns the remote ip and port of the curl response.
- * If it's not available, returns an empty string.
- * The returned value should be free'd.
+ * Returns NULL if the endpoint is unavailable.
+ * The caller must free a non-NULL result with pfree().
  */
 static char *
 get_dest_address(CURL *curl_handle)
 {
-	char	   *dest_url = NULL;
+	char	   *ip = NULL;
+	long		port = 0;
 
-	/* add dest url, if any, and curl was nice to tell us */
-	if (CURLE_OK == curl_easy_getinfo(curl_handle, CURLINFO_PRIMARY_IP, &dest_url) && dest_url)
-	{
-		return psprintf("'%s:%d'", dest_url, get_pxf_port());
-	}
-	return dest_url;
+	if (curl_easy_getinfo(curl_handle, CURLINFO_PRIMARY_IP, &ip) != CURLE_OK ||
+		ip == NULL || ip[0] == '\0' ||
+		curl_easy_getinfo(curl_handle, CURLINFO_PRIMARY_PORT, &port) != CURLE_OK ||
+		port == 0)
+		return NULL;
+
+	return psprintf("'%s:%ld'", ip, port);
 }
 
 static void

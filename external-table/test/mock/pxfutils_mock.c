@@ -24,3 +24,8 @@ get_authority(void)
 {
 	return (char*) mock();
 }
+const int
+get_pxf_port(void)
+{
+	return PXF_DEFAULT_PORT;
+}

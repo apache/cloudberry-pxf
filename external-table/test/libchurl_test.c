@@ -10,14 +10,13 @@
 #define UNIT_TESTING
 
 /* include unit under test */
-#include "../src/pxfutils.c"
-#include "../src/libchurl.c"
+#include "libchurl.c"
 
 /* include mock files */
 #include "mock/curl_mock.c"
 
 /* test strings */
-const char *uri_param = "pxf://localhost:5888/tmp/dummy1";
+const char *uri_param = "http://localhost:6888/tmp/dummy1";
 char *read_string = "Hello World!\0";
 
 static void
@@ -70,11 +69,10 @@ test_churl_init()
 	will_return(curl_easy_init, mock_curl_handle);
 
 	/* set mock behavior for all the curl_easy_setopt calls */
-#ifdef CURLOPT_RESOLVE
+	curl_slist_append_test_helper(NULL, "localhost:6888:127.0.0.1");
 	curl_easy_setopt_test_helper(mock_curl_handle, CURLOPT_RESOLVE);
-	curl_slist_append_test_helper(NULL, "localhost:5888:127.0.0.1");
-#endif
 	curl_easy_setopt_test_helper(mock_curl_handle, CURLOPT_URL);
+	curl_easy_setopt_test_helper(mock_curl_handle, CURLOPT_DEBUGFUNCTION);
 	curl_easy_setopt_test_helper(mock_curl_handle, CURLOPT_VERBOSE);
 	curl_easy_setopt_test_helper(mock_curl_handle, CURLOPT_ERRORBUFFER);
 	curl_easy_setopt_test_helper(mock_curl_handle, CURLOPT_IPRESOLVE);
@@ -120,7 +118,7 @@ test_churl_init_upload(void **state)
 	will_return(curl_multi_perform, CURLM_OK);
 
 	/* function call */
-	CHURL_HANDLE handle = churl_init_upload(uri_param, headers);
+	CHURL_HANDLE handle = churl_init_upload(uri_param, 6888, headers);
 	churl_context *context = (churl_context *) handle;
 
 	assert_true(context->upload == true);
@@ -162,7 +160,7 @@ test_churl_init_download(void **state)
 	will_return(curl_multi_perform, CURLM_OK);
 
 	/* function call */
-	CHURL_HANDLE handle = churl_init_download(uri_param, headers);
+	CHURL_HANDLE handle = churl_init_download(uri_param, 6888, headers);
 	churl_context *context = (churl_context *) handle;
 
 	/* test assertions */

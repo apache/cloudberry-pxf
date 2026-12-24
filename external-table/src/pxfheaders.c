@@ -19,6 +19,7 @@
 
 #include "pxffilters.h"
 #include "pxfheaders.h"
+#include "pxfutils.h"
 #include "commands/defrem.h"
 #include "access/external.h"
 #include "extension/gp_exttable_fdw/extaccess.h"
