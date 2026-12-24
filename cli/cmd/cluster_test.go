@@ -36,11 +36,9 @@ var (
 
 var _ = Describe("GenerateStatusReport()", func() {
 	Context("When there is no standby coordinator", func() {
-		It("reports coordinator host and segment hosts are initializing, resetting, registering, syncing, preparing, and migrating", func() {
+		It("reports coordinator host and segment hosts are initializing, registering, syncing, preparing, and migrating", func() {
 			cmd.GenerateStatusReport(&cmd.InitCommand, createClusterData(3, clusterWithoutStandby))
 			Expect(testStdout).To(gbytes.Say("Initializing PXF on coordinator host and 2 segment hosts"))
-			cmd.GenerateStatusReport(&cmd.ResetCommand, createClusterData(3, clusterWithoutStandby))
-			Expect(testStdout).To(gbytes.Say("Resetting PXF on coordinator host and 2 segment hosts"))
 			cmd.GenerateStatusReport(&cmd.SyncCommand, createClusterData(2, clusterWithoutStandby))
 			Expect(testStdout).To(gbytes.Say("Syncing PXF configuration files from coordinator host to 2 segment hosts"))
 			cmd.GenerateStatusReport(&cmd.RegisterCommand, createClusterData(3, clusterWithoutStandby))
@@ -62,11 +60,9 @@ var _ = Describe("GenerateStatusReport()", func() {
 		})
 	})
 	Context("When there is a standby coordinator on its own host", func() {
-		It("reports coordinator host, standby coordinator host and segment hosts are initializing, resetting, registering, syncing, preparing, and migrating", func() {
+		It("reports coordinator host, standby coordinator host and segment hosts are initializing, registering, syncing, preparing, and migrating", func() {
 			cmd.GenerateStatusReport(&cmd.InitCommand, createClusterData(4, clusterWithStandby))
 			Expect(testStdout).To(gbytes.Say("Initializing PXF on coordinator host, standby coordinator host, and 2 segment hosts"))
-			cmd.GenerateStatusReport(&cmd.ResetCommand, createClusterData(4, clusterWithStandby))
-			Expect(testStdout).To(gbytes.Say("Resetting PXF on coordinator host, standby coordinator host, and 2 segment hosts"))
 			cmd.GenerateStatusReport(&cmd.SyncCommand, createClusterData(3, clusterWithStandby))
 			Expect(testStdout).To(gbytes.Say("Syncing PXF configuration files from coordinator host to standby coordinator host and 2 segment hosts"))
 			cmd.GenerateStatusReport(&cmd.RegisterCommand, createClusterData(4, clusterWithStandby))
@@ -88,11 +84,9 @@ var _ = Describe("GenerateStatusReport()", func() {
 		})
 	})
 	Context("When there is a standby coordinator on a segment host", func() {
-		It("reports coordinator host and segment hosts are initializing, resetting, registering, syncing, preparing, and migrating", func() {
+		It("reports coordinator host and segment hosts are initializing, registering, syncing, preparing, and migrating", func() {
 			cmd.GenerateStatusReport(&cmd.InitCommand, createClusterData(3, clusterWithStandbyOnSegHost))
 			Expect(testStdout).To(gbytes.Say("Initializing PXF on coordinator host and 2 segment hosts"))
-			cmd.GenerateStatusReport(&cmd.ResetCommand, createClusterData(3, clusterWithStandbyOnSegHost))
-			Expect(testStdout).To(gbytes.Say("Resetting PXF on coordinator host and 2 segment hosts"))
 			cmd.GenerateStatusReport(&cmd.SyncCommand, createClusterData(2, clusterWithStandbyOnSegHost))
 			Expect(testStdout).To(gbytes.Say("Syncing PXF configuration files from coordinator host to 2 segment hosts"))
 			cmd.GenerateStatusReport(&cmd.RegisterCommand, createClusterData(3, clusterWithStandbyOnSegHost))
@@ -114,11 +108,9 @@ var _ = Describe("GenerateStatusReport()", func() {
 		})
 	})
 	Context("When there is only one segment host", func() {
-		It("reports coordinator host and segment host are initializing, resetting, registering, syncing, preparing, and migrating", func() {
+		It("reports coordinator host and segment host are initializing, registering, syncing, preparing, and migrating", func() {
 			cmd.GenerateStatusReport(&cmd.InitCommand, createClusterData(2, clusterWithOneSeg))
 			Expect(testStdout).To(gbytes.Say("Initializing PXF on coordinator host and 1 segment host"))
-			cmd.GenerateStatusReport(&cmd.ResetCommand, createClusterData(2, clusterWithOneSeg))
-			Expect(testStdout).To(gbytes.Say("Resetting PXF on coordinator host and 1 segment host"))
 			cmd.GenerateStatusReport(&cmd.SyncCommand, createClusterData(1, clusterWithOneSeg))
 			Expect(testStdout).To(gbytes.Say("Syncing PXF configuration files from coordinator host to 1 segment host"))
 			cmd.GenerateStatusReport(&cmd.RegisterCommand, createClusterData(2, clusterWithOneSeg))
@@ -144,7 +136,7 @@ var _ = Describe("GenerateStatusReport()", func() {
 var _ = Describe("GenerateOutput()", func() {
 	BeforeEach(func() {
 		clusterData.Output = &cluster.RemoteOutput{
-			NumErrors: 0,
+			NumErrors:      0,
 			FailedCommands: []cluster.ShellCommand{},
 			Commands: []cluster.ShellCommand{
 				{
@@ -197,11 +189,6 @@ var _ = Describe("GenerateOutput()", func() {
 		It("reports all hosts running", func() {
 			_ = cmd.GenerateOutput(&cmd.StatusCommand, clusterData)
 			Expect(testStdout).To(gbytes.Say("PXF is running on 3 out of 3 hosts"))
-		})
-
-		It("reports all hosts reset successfully", func() {
-			_ = cmd.GenerateOutput(&cmd.ResetCommand, clusterData)
-			Expect(testStdout).To(gbytes.Say("PXF has been reset on 3 out of 3 hosts"))
 		})
 
 		It("reports all hosts registered successfully", func() {
@@ -283,12 +270,6 @@ var _ = Describe("GenerateOutput()", func() {
 		It("reports the number of hosts that aren't running", func() {
 			_ = cmd.GenerateOutput(&cmd.StatusCommand, clusterData)
 			Expect(testStdout).Should(gbytes.Say("PXF is not running on 1 out of 3 hosts"))
-			Expect(testStderr).Should(gbytes.Say("sdw2 ==> an error happened on sdw2"))
-		})
-
-		It("reports the number of hosts that failed to reset", func() {
-			_ = cmd.GenerateOutput(&cmd.ResetCommand, clusterData)
-			Expect(testStdout).Should(gbytes.Say("Failed to reset PXF on 1 out of 3 hosts"))
 			Expect(testStderr).Should(gbytes.Say("sdw2 ==> an error happened on sdw2"))
 		})
 
@@ -417,7 +398,7 @@ stderr line three`
 	Context("when only one host gets acted on", func() {
 		BeforeEach(func() {
 			clusterDataWithOneHost.Output = &cluster.RemoteOutput{
-				NumErrors: 0,
+				NumErrors:      0,
 				FailedCommands: []cluster.ShellCommand{},
 				Commands: []cluster.ShellCommand{
 					{
@@ -458,11 +439,6 @@ stderr line three`
 			It("reports host running", func() {
 				_ = cmd.GenerateOutput(&cmd.StatusCommand, clusterDataWithOneHost)
 				Expect(testStdout).To(gbytes.Say("PXF is running on 1 out of 1 host"))
-			})
-
-			It("reports host reset successfully", func() {
-				_ = cmd.GenerateOutput(&cmd.ResetCommand, clusterDataWithOneHost)
-				Expect(testStdout).To(gbytes.Say("PXF has been reset on 1 out of 1 host"))
 			})
 
 			It("reports host registered successfully", func() {
@@ -531,12 +507,6 @@ stderr line three`
 			It("reports the number of hosts that aren't running", func() {
 				_ = cmd.GenerateOutput(&cmd.StatusCommand, clusterDataWithOneHost)
 				Expect(testStdout).Should(gbytes.Say("PXF is not running on 1 out of 1 host"))
-				Expect(testStderr).Should(gbytes.Say("mdw ==> an error happened on mdw"))
-			})
-
-			It("reports the number of hosts that failed to reset", func() {
-				_ = cmd.GenerateOutput(&cmd.ResetCommand, clusterDataWithOneHost)
-				Expect(testStdout).Should(gbytes.Say("Failed to reset PXF on 1 out of 1 host"))
 				Expect(testStderr).Should(gbytes.Say("mdw ==> an error happened on mdw"))
 			})
 

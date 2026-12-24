@@ -99,9 +99,6 @@ func (cmd *command) GetFunctionToExecute() (func(string) string, error) {
 			// error out when PXF_BASE equals PXF_CONF
 			return nil, errors.New("your target PXF_BASE directory must be different from your existing PXF_CONF directory")
 		}
-		if cmd.name == reset {
-			pxfCommand += " --force" // there is a prompt for local reset as well
-		}
 		return func(_ string) string { return pxfCommand }, nil
 	}
 }
@@ -122,7 +119,6 @@ const (
 	stop     = "stop"
 	sync     = "sync"
 	statuses = "status"
-	reset    = "reset"
 	register = "register"
 	restart  = "restart"
 	prepare  = "prepare"
@@ -212,23 +208,6 @@ var (
 		},
 		warn:       false,
 		envVars:    []envVar{gpHome, pxfHome},
-		whereToRun: cluster.ON_REMOTE | cluster.ON_HOSTS | cluster.INCLUDE_MASTER | cluster.INCLUDE_MIRRORS,
-	}
-	ResetCommand = command{
-		name: reset,
-		messages: map[messageType]string{
-			success: "PXF has been reset on %d out of %d host%s\n",
-			status: "*****************************************************************************\n" +
-				"* DEPRECATION NOTICE:\n" +
-				"* The \"pxf cluster reset\" command is deprecated and will be removed\n" +
-				"* in a future release of PXF.\n" +
-				"*****************************************************************************\n\n" +
-				"Resetting PXF on coordinator host%s and %d segment host%s...\n",
-			standby: ", standby coordinator host,",
-			err:     "Failed to reset PXF on %d out of %d host%s\n",
-		},
-		warn:       false,
-		envVars:    []envVar{pxfHome},
 		whereToRun: cluster.ON_REMOTE | cluster.ON_HOSTS | cluster.INCLUDE_MASTER | cluster.INCLUDE_MIRRORS,
 	}
 	RestartCommand = command{
