@@ -559,12 +559,41 @@ IsCopyOption(const char *option)
 }
 
 /*
- * Goes through standard list of options to make sure option is defined at the correct catalog level
+ * Option names become part of HTTP header names and are never URL-encoded.
+ * Check them both at DDL time and when building request headers.
+ */
+void
+PxfValidateOptionName(const char *name)
+{
+	const char *c;
+
+	if (!name || !*name)
+		elog(ERROR, "PXF option name is null or empty");
+
+	for (c = name; *c; c++)
+	{
+		if ((*c >= 'A' && *c <= 'Z') ||
+			(*c >= 'a' && *c <= 'z') ||
+			(*c >= '0' && *c <= '9') ||
+			*c == '_' || *c == '-')
+			continue;
+
+		ereport(ERROR,
+				(errcode(ERRCODE_FDW_INVALID_OPTION_NAME),
+				 errmsg("invalid PXF option name \"%s\"", name),
+				 errdetail("Option names may only contain ASCII letters, digits, underscores (_) and hyphens (-).")));
+	}
+}
+
+/*
+ * Validate the option name and the catalog level of standard options.
  */
 static void
 ValidateOption(char *option, Oid catalog)
 {
 	const struct PxfFdwOption *entry;
+
+	PxfValidateOptionName(option);
 
 	for (entry = valid_options; entry->optname; entry++)
 	{
