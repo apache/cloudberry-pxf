@@ -37,7 +37,6 @@ static void AddOptionsToHttpHeader(CHURL_HEADERS headers, List *options);
 static void AddProjectionDescHttpHeader(CHURL_HEADERS headers, List *retrieved_attrs, Relation rel);
 static void AddProjectionIndexHeader(CHURL_HEADERS headers, int attno, char *long_number);
 static char *NormalizeKeyName(const char *key);
-static bool IsValidOptionName(const char *key);
 static char *TypeOidGetTypename(Oid typid);
 static char *GetNamespaceName(Oid nsp_oid);
 
@@ -397,30 +396,6 @@ AddOptionsToHttpHeader(CHURL_HEADERS headers, List *options)
 }
 
 /*
- * Checks that an option name consists only of ASCII letters, digits,
- * underscores and hyphens.
- *
- * Option names become part of an HTTP header name sent to the PXF service.
- * Unlike header values, header names are not URL-encoded, so any other
- * character (e.g. CR, LF, ':' or whitespace) must be rejected.
- */
-static bool
-IsValidOptionName(const char *key)
-{
-	const char *c;
-
-	for (c = key; *c; c++)
-	{
-		if (!((*c >= 'A' && *c <= 'Z') ||
-			  (*c >= 'a' && *c <= 'z') ||
-			  (*c >= '0' && *c <= '9') ||
-			  *c == '_' || *c == '-'))
-			return false;
-	}
-	return true;
-}
-
-/*
  * Full name of the HEADER KEY expected by the PXF service
  * Converts input string to upper case and prepends "X-GP-OPTIONS-" string
  * This will be used for all user defined parameters to be isolate from internal parameters
@@ -428,14 +403,8 @@ IsValidOptionName(const char *key)
 static char *
 NormalizeKeyName(const char *key)
 {
-	if (!key || strlen(key) == 0)
-		elog(ERROR, "internal error in pxfutils.c:normalize_key_name, parameter key is null or empty");
-
-	if (!IsValidOptionName(key))
-		ereport(ERROR,
-				(errcode(ERRCODE_FDW_INVALID_OPTION_NAME),
-				 errmsg("invalid PXF option name \"%s\"", key),
-				 errdetail("Option names may only contain ASCII letters, digits, underscores (_) and hyphens (-).")));
+	/* Existing objects may predate validation at DDL time. */
+	PxfValidateOptionName(key);
 
 	return psprintf("X-GP-OPTIONS-%s", asc_toupper(pstrdup(key), strlen(key)));
 }

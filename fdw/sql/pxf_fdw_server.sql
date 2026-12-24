@@ -3,6 +3,13 @@
 -- ===================================================================
 
 --
+-- Server creation fails if an option name contains a space
+--
+CREATE SERVER pxf_fdw_test_server
+    FOREIGN DATA WRAPPER pxf_fdw_test_pxf_fdw
+    OPTIONS ( "bad name" 'value' );
+
+--
 -- Server creation fails if protocol option is provided
 --
 CREATE SERVER pxf_fdw_test_server
