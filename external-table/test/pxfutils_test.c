@@ -70,6 +70,61 @@ test_normalize_key_name(void **state)
 }
 
 static void
+test_normalize_key_name_allowed_characters(void **state)
+{
+	char	   *replaced = normalize_key_name("s3_access-key_ID2");
+
+	assert_string_equal(replaced, "X-GP-OPTIONS-S3_ACCESS-KEY_ID2");
+	pfree(replaced);
+}
+
+static void
+assert_normalize_key_name_rejects(const char *key)
+{
+	MemoryContext old_context = CurrentMemoryContext;
+	bool		error_raised = false;
+
+	PG_TRY();
+	{
+		normalize_key_name(key);
+	}
+	PG_CATCH();
+	{
+		MemoryContextSwitchTo(old_context);
+		ErrorData  *edata = CopyErrorData();
+
+		FlushErrorState();
+		error_raised = true;
+
+		assert_true(edata->elevel == ERROR);
+		assert_int_equal(edata->sqlerrcode, ERRCODE_INVALID_PARAMETER_VALUE);
+
+		char	   *expected_message = psprintf("invalid PXF option name \"%s\"", key);
+
+		assert_string_equal(edata->message, expected_message);
+		pfree(expected_message);
+		FreeErrorData(edata);
+	}
+	PG_END_TRY();
+
+	assert_true(error_raised);
+}
+
+static void
+test_normalize_key_name_rejects_unsafe_characters(void **state)
+{
+	assert_normalize_key_name_rejects("foo\r\nbar");
+	assert_normalize_key_name_rejects("foo\nbar");
+	assert_normalize_key_name_rejects("foo\rbar");
+	assert_normalize_key_name_rejects("foo:bar");
+	assert_normalize_key_name_rejects("foo bar");
+	assert_normalize_key_name_rejects("foo\tbar");
+	assert_normalize_key_name_rejects("foo.bar");
+	assert_normalize_key_name_rejects("foo=bar");
+	assert_normalize_key_name_rejects("f\xc3\xb6\xc3\xb6");
+}
+
+static void
 test_get_authority(void **state)
 {
 	char	*authority = get_authority();
@@ -168,6 +223,8 @@ main(int argc, char *argv[])
 
 	const		UnitTest tests[] = {
 		unit_test(test_normalize_key_name),
+		unit_test(test_normalize_key_name_allowed_characters),
+		unit_test(test_normalize_key_name_rejects_unsafe_characters),
 		unit_test(test_get_authority),
 		unit_test(test_get_authority_from_env),
 		unit_test(test_get_pxf_port_with_env_var_set),

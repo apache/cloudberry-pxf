@@ -403,8 +403,8 @@ AddOptionsToHttpHeader(CHURL_HEADERS headers, List *options)
 static char *
 NormalizeKeyName(const char *key)
 {
-	if (!key || strlen(key) == 0)
-		elog(ERROR, "internal error in pxfutils.c:normalize_key_name, parameter key is null or empty");
+	/* Existing objects may predate validation at DDL time. */
+	PxfValidateOptionName(key);
 
 	return psprintf("X-GP-OPTIONS-%s", asc_toupper(pstrdup(key), strlen(key)));
 }

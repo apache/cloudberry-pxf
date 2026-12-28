@@ -7,6 +7,13 @@
 -- ===================================================================
 
 --
+-- Table creation fails if an option name contains a colon
+--
+CREATE FOREIGN TABLE pxf_fdw_test_table (id int, name text)
+    SERVER pxf_fdw_test_server
+    OPTIONS ( resource '/path/to/resource', "bad:name" 'value' );
+
+--
 -- Table creation fails if protocol option is provided
 --
 CREATE FOREIGN TABLE pxf_fdw_test_table (id int, name text)
@@ -108,11 +115,11 @@ CREATE FOREIGN TABLE pxf_fdw_test_table_with_header (id int, name text)
     OPTIONS ( resource '/path/to/resource', header 'TRUE' );
 
 --
--- Table creation succeeds if resource is provided and protocol is not provided
+-- Table creation succeeds with a custom option containing a hyphen, underscore and digit
 --
 CREATE FOREIGN TABLE pxf_fdw_test_table (id int, name text)
     SERVER pxf_fdw_test_server
-    OPTIONS ( resource '/path/to/resource', extra 'extra_value' );
+    OPTIONS ( resource '/path/to/resource', "extra-Key_2" 'extra_value' );
 
 --
 -- Table creation fails if reject_limit is < 1

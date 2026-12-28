@@ -2,6 +2,14 @@
 -- Validation for SERVER options
 -- ===================================================================
 --
+-- Server creation fails if an option name contains a space
+--
+CREATE SERVER pxf_fdw_test_server
+    FOREIGN DATA WRAPPER pxf_fdw_test_pxf_fdw
+    OPTIONS ( "bad name" 'value' );
+ERROR:  invalid PXF option name "bad name"
+DETAIL:  Option names may only contain ASCII letters, digits, underscores (_) and hyphens (-).
+--
 -- Server creation fails if protocol option is provided
 --
 CREATE SERVER pxf_fdw_test_server

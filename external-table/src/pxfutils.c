@@ -7,6 +7,30 @@
 #include "utils/syscache.h"
 
 /*
+ * Checks that an option name consists only of ASCII letters, digits,
+ * underscores and hyphens.
+ *
+ * Option names become part of an HTTP header name sent to the PXF service.
+ * Unlike header values, header names are not URL-encoded, so any other
+ * character (e.g. CR, LF, ':' or whitespace) must be rejected.
+ */
+static bool
+is_valid_option_name(const char *key)
+{
+	const char *c;
+
+	for (c = key; *c; c++)
+	{
+		if (!((*c >= 'A' && *c <= 'Z') ||
+			  (*c >= 'a' && *c <= 'z') ||
+			  (*c >= '0' && *c <= '9') ||
+			  *c == '_' || *c == '-'))
+			return false;
+	}
+	return true;
+}
+
+/*
  * Full name of the HEADER KEY expected by the PXF service
  * Converts input string to upper case and prepends "X-GP-OPTIONS-" string
  * This will be used for all user defined parameters to be isolate from internal parameters
@@ -20,6 +44,15 @@ normalize_key_name(const char *key)
 				(errcode(ERRCODE_INTERNAL_ERROR),
 				 errmsg("internal error in pxfutils.c:normalize_key_name. Parameter key is null or empty.")));
 	}
+
+	if (!is_valid_option_name(key))
+	{
+		ereport(ERROR,
+				(errcode(ERRCODE_INVALID_PARAMETER_VALUE),
+				 errmsg("invalid PXF option name \"%s\"", key),
+				 errdetail("Option names may only contain ASCII letters, digits, underscores (_) and hyphens (-).")));
+	}
+
 	return psprintf("X-GP-OPTIONS-%s", asc_toupper(pstrdup(key), strlen(key)));
 }
 

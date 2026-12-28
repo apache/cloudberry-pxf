@@ -59,5 +59,6 @@ typedef struct PxfOptions
 
 /* Functions prototypes for pxf_option.c file */
 PxfOptions *PxfGetOptions(Oid foreigntableid);
+void		PxfValidateOptionName(const char *name);
 
 #endif							/* _PXF_OPTION_H */
