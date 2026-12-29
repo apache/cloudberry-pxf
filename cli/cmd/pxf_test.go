@@ -45,7 +45,7 @@ var _ = Describe("CommandFunc", func() {
 			Expect(err).To(Equal(errors.New("GPHOME must be set")))
 		})
 
-		It("it successfully generates start, stop, status, restart, reset, prepare, and migrate commands", func() {
+		It("it successfully generates start, stop, status, restart, prepare, and migrate commands", func() {
 			commandFunc, err := cmd.StartCommand.GetFunctionToExecute()
 			Expect(err).To(BeNil())
 			Expect("PXF_BASE=/test/somewhere/pxf_base /test/pxfhome/bin/pxf start").To(Equal(commandFunc("foo")))
@@ -61,10 +61,6 @@ var _ = Describe("CommandFunc", func() {
 			commandFunc, err = cmd.RestartCommand.GetFunctionToExecute()
 			Expect(err).To(BeNil())
 			Expect("PXF_BASE=/test/somewhere/pxf_base /test/pxfhome/bin/pxf restart").To(Equal(commandFunc("foo")))
-
-			commandFunc, err = cmd.ResetCommand.GetFunctionToExecute()
-			Expect(err).To(BeNil())
-			Expect("/test/pxfhome/bin/pxf reset --force").To(Equal(commandFunc("foo")))
 
 			commandFunc, err = cmd.PrepareCommand.GetFunctionToExecute()
 			Expect(err).To(BeNil())
@@ -85,12 +81,8 @@ var _ = Describe("CommandFunc", func() {
 			_ = os.Setenv("PXF_CONF", "/test/pxfconf")
 		})
 
-		It("successfully generates init and reset commands", func() {
-			commandFunc, err := cmd.ResetCommand.GetFunctionToExecute()
-			Expect(err).To(BeNil())
-			Expect("/test/pxfhome/bin/pxf reset --force").To(Equal(commandFunc("foo")))
-
-			commandFunc, err = cmd.InitCommand.GetFunctionToExecute()
+		It("successfully generates the init command", func() {
+			commandFunc, err := cmd.InitCommand.GetFunctionToExecute()
 			Expect(err).To(BeNil())
 			Expect("GPHOME=/test/gphome JAVA_HOME=/etc/java/home /test/pxfhome/bin/pxf init").To(Equal(commandFunc("foo")))
 		})
@@ -292,7 +284,7 @@ var _ = Describe("CommandFunc", func() {
 			Expect(err).To(Equal(errors.New("the PXF_BASE value must be different from your PXF installation directory")))
 		})
 
-		It("it successfully generates start, stop, status, restart, reset, and migrate commands", func() {
+		It("it successfully generates start, stop, status, restart, and migrate commands", func() {
 			commandFunc, err := cmd.StartCommand.GetFunctionToExecute()
 			Expect(err).To(BeNil())
 			Expect("PXF_BASE=/test/pxfhome /test/pxfhome/bin/pxf start").To(Equal(commandFunc("foo")))
@@ -308,10 +300,6 @@ var _ = Describe("CommandFunc", func() {
 			commandFunc, err = cmd.RestartCommand.GetFunctionToExecute()
 			Expect(err).To(BeNil())
 			Expect("PXF_BASE=/test/pxfhome /test/pxfhome/bin/pxf restart").To(Equal(commandFunc("foo")))
-
-			commandFunc, err = cmd.ResetCommand.GetFunctionToExecute()
-			Expect(err).To(BeNil())
-			Expect("/test/pxfhome/bin/pxf reset --force").To(Equal(commandFunc("foo")))
 
 			commandFunc, err = cmd.MigrateCommand.GetFunctionToExecute()
 			Expect(err).To(BeNil())
@@ -334,7 +322,7 @@ var _ = Describe("CommandFunc", func() {
 			Expect(err).To(Equal(errors.New("your target PXF_BASE directory must be different from your existing PXF_CONF directory")))
 		})
 
-		It("it successfully generates start, stop, status, restart, and reset commands", func() {
+		It("it successfully generates start, stop, status, and restart commands", func() {
 			commandFunc, err := cmd.StartCommand.GetFunctionToExecute()
 			Expect(err).To(BeNil())
 			Expect("PXF_BASE=/test/pxfconf /test/pxfhome/bin/pxf start").To(Equal(commandFunc("foo")))
@@ -351,22 +339,9 @@ var _ = Describe("CommandFunc", func() {
 			Expect(err).To(BeNil())
 			Expect("PXF_BASE=/test/pxfconf /test/pxfhome/bin/pxf restart").To(Equal(commandFunc("foo")))
 
-			commandFunc, err = cmd.ResetCommand.GetFunctionToExecute()
-			Expect(err).To(BeNil())
-			Expect("/test/pxfhome/bin/pxf reset --force").To(Equal(commandFunc("foo")))
-
 			commandFunc, err = cmd.PrepareCommand.GetFunctionToExecute()
 			Expect(err).To(BeNil())
 			Expect("PXF_BASE=/test/pxfconf /test/pxfhome/bin/pxf prepare").To(Equal(commandFunc("foo")))
-		})
-	})
-
-	Context("when the user tries to run a warn command and they answer y", func() {
-		It("Returns an error", func() {
-			var input bytes.Buffer
-			input.Write([]byte("Y"))
-			err := cmd.ResetCommand.Warn(&input)
-			Expect(err).To(BeNil())
 		})
 	})
 

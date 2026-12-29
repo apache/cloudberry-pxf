@@ -489,8 +489,8 @@ function doSync() {
 
 function doCluster() {
     local cmd=$2
-    # Go CLI handles unset PXF_BASE when appropriate
-    if [[ ${cmd} != init ]] && [[ ${cmd} != prepare ]]; then
+    # Init, prepare, and the deprecated reset command can run without pxf-env.sh.
+    if [[ ${cmd} != init && ${cmd} != prepare && ${cmd} != reset ]]; then
         warnUserEnvScript
     fi
     "${parent_script_dir}/bin/pxf-cli" "$@"
