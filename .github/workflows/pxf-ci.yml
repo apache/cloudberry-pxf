@@ -555,10 +555,10 @@ jobs:
       id: cache-mvn
       uses: actions/cache/restore@v4
       with:
-        path: .m2
-        key: mvn-container-${{ hashFiles('cloudberry-pxf/automation/pom.xml') }}
+        path: .m2/repository
+        key: mvn-container-v2-${{ hashFiles('cloudberry-pxf/automation/pom.xml') }}
         restore-keys: |
-          mvn-container-
+          mvn-container-v2-
 
     - name: Prepare Maven cache dir
       run: |
@@ -636,6 +636,7 @@ jobs:
         }
         EOF
         
+        echo "test_count=$TOTAL" >> $GITHUB_OUTPUT
         echo "failed_count=$FAILED" >> $GITHUB_OUTPUT
         echo "skipped_count=$SKIPPED" >> $GITHUB_OUTPUT
         echo "Test stats for $TEST_GROUP: total=$TOTAL, passed=$PASSED, failed=$FAILED, skipped=$SKIPPED"
@@ -647,13 +648,12 @@ jobs:
         docker compose -f ci/docker/pxf-cbdb-dev/ubuntu/docker-compose.yml down -v || true
 
     - name: Save Maven cache
-      # Save on every branch so PRs also benefit on rerun; scoped per branch
-      # by GHA automatically. Only save if we didn't already have the exact key.
-      if: always() && steps.cache-mvn.outputs.cache-hit != 'true'
+      # Only jobs that reached Surefire can populate the shared Maven cache.
+      if: steps.cache-mvn.outputs.cache-hit != 'true' && steps.collect_artifacts.outputs.test_count > 0
       uses: actions/cache/save@v4
       with:
-        path: .m2
-        key: mvn-container-${{ hashFiles('cloudberry-pxf/automation/pom.xml') }}
+        path: .m2/repository
+        key: ${{ steps.cache-mvn.outputs.cache-primary-key }}
 
     - name: Upload test artifacts
       if: always()
@@ -748,10 +748,10 @@ jobs:
       id: cache-mvn
       uses: actions/cache/restore@v4
       with:
-        path: .m2
-        key: mvn-container-${{ hashFiles('cloudberry-pxf/automation/pom.xml') }}
+        path: .m2/repository
+        key: mvn-container-v2-${{ hashFiles('cloudberry-pxf/automation/pom.xml') }}
         restore-keys: |
-          mvn-container-
+          mvn-container-v2-
 
     - name: Prepare Maven cache dir
       run: |
@@ -829,6 +829,7 @@ jobs:
         }
         EOF
 
+        echo "test_count=$TOTAL" >> $GITHUB_OUTPUT
         echo "failed_count=$FAILED" >> $GITHUB_OUTPUT
         echo "skipped_count=$SKIPPED" >> $GITHUB_OUTPUT
         echo "Test stats for $TEST_GROUP (Rocky 9): total=$TOTAL, passed=$PASSED, failed=$FAILED, skipped=$SKIPPED"
@@ -840,11 +841,11 @@ jobs:
         docker compose -f ci/docker/pxf-cbdb-dev/rocky9/docker-compose.yml down -v || true
 
     - name: Save Maven cache
-      if: always() && steps.cache-mvn.outputs.cache-hit != 'true'
+      if: steps.cache-mvn.outputs.cache-hit != 'true' && steps.collect_artifacts.outputs.test_count > 0
       uses: actions/cache/save@v4
       with:
-        path: .m2
-        key: mvn-container-${{ hashFiles('cloudberry-pxf/automation/pom.xml') }}
+        path: .m2/repository
+        key: ${{ steps.cache-mvn.outputs.cache-primary-key }}
 
     - name: Upload test artifacts
       if: always()
@@ -940,10 +941,10 @@ jobs:
       id: cache-mvn
       uses: actions/cache/restore@v4
       with:
-        path: .m2
-        key: mvn-container-${{ hashFiles('cloudberry-pxf/automation/pom.xml') }}
+        path: .m2/repository
+        key: mvn-container-v2-${{ hashFiles('cloudberry-pxf/automation/pom.xml') }}
         restore-keys: |
-          mvn-container-
+          mvn-container-v2-
 
     - name: Prepare Maven cache dir
       run: |
@@ -1018,6 +1019,7 @@ jobs:
         }
         EOF
 
+        echo "test_count=$TOTAL" >> $GITHUB_OUTPUT
         echo "failed_count=$FAILED" >> $GITHUB_OUTPUT
         echo "skipped_count=$SKIPPED" >> $GITHUB_OUTPUT
         echo "Test stats for $TEST_GROUP (Rocky 10): total=$TOTAL, passed=$PASSED, failed=$FAILED, skipped=$SKIPPED"
@@ -1029,11 +1031,11 @@ jobs:
         docker compose -f ci/docker/pxf-cbdb-dev/rocky10/docker-compose.yml down -v || true
 
     - name: Save Maven cache
-      if: always() && steps.cache-mvn.outputs.cache-hit != 'true'
+      if: steps.cache-mvn.outputs.cache-hit != 'true' && steps.collect_artifacts.outputs.test_count > 0
       uses: actions/cache/save@v4
       with:
-        path: .m2
-        key: mvn-container-${{ hashFiles('cloudberry-pxf/automation/pom.xml') }}
+        path: .m2/repository
+        key: ${{ steps.cache-mvn.outputs.cache-primary-key }}
 
     - name: Upload test artifacts
       if: always()
@@ -1201,12 +1203,13 @@ jobs:
           }
           EOF
 
+          echo "test_count=$TOTAL" >> $GITHUB_OUTPUT
           echo "failed_count=$FAILED" >> $GITHUB_OUTPUT
           echo "skipped_count=$SKIPPED" >> $GITHUB_OUTPUT
           echo "Test stats for tc:$TC_GROUP ($TEST_MODE, ${{ matrix.distro }}): total=$TOTAL, passed=$PASSED, failed=$FAILED, skipped=$SKIPPED"
 
       - name: Save Maven cache (host)
-        if: always() && steps.cache-mvn-host.outputs.cache-hit != 'true'
+        if: steps.cache-mvn-host.outputs.cache-hit != 'true' && steps.collect_artifacts.outputs.test_count > 0
         uses: actions/cache/save@v4
         with:
           path: ~/.m2/repository
