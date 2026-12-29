@@ -228,6 +228,9 @@ FDW Module:
 External Table Module:
    external-table/
 
+Shared Native Transport:
+   common/
+
 Server Module (Java Sources) and Configuration Files:
    server/
 

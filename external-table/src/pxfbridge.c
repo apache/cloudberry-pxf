@@ -20,6 +20,7 @@
 
 #include "pxfbridge.h"
 #include "pxfheaders.h"
+#include "pxfutils.h"
 
 #include "cdb/cdbtm.h"
 #include "cdb/cdbvars.h"
@@ -69,7 +70,7 @@ gpbridge_import_start(gphadoop_context *context)
 	context->churl_headers = churl_headers_init();
 	add_querydata_to_http_headers(context);
 
-	context->churl_handle = churl_init_download(context->uri.data, context->churl_headers);
+	context->churl_handle = churl_init_download(context->uri.data, get_pxf_port(), context->churl_headers);
 
 	/* read some bytes to make sure the connection is established */
 	churl_read_check_connectivity(context->churl_handle);
@@ -86,7 +87,7 @@ gpbridge_export_start(gphadoop_context *context)
 	context->churl_headers = churl_headers_init();
 	add_querydata_to_http_headers(context);
 
-	context->churl_handle = churl_init_upload(context->uri.data, context->churl_headers);
+	context->churl_handle = churl_init_upload(context->uri.data, get_pxf_port(), context->churl_headers);
 }
 
 /*

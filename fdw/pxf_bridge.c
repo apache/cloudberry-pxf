@@ -71,7 +71,7 @@ PxfBridgeImportStart(PxfFdwScanState *pxfsstate)
 					 pxfsstate->retrieved_attrs,
 					 pxfsstate->projectionInfo);
 
-	pxfsstate->churl_handle = churl_init_download(pxfsstate->uri.data, pxfsstate->churl_headers);
+	pxfsstate->churl_handle = churl_init_download(pxfsstate->uri.data, pxfsstate->options->pxf_port, pxfsstate->churl_headers);
 
 	/* read some bytes to make sure the connection is established */
 	churl_read_check_connectivity(pxfsstate->churl_handle);
@@ -91,7 +91,7 @@ PxfBridgeExportStart(PxfFdwModifyState *pxfmstate)
 					 NULL,
 					 NULL,
 					 NULL);
-	pxfmstate->churl_handle = churl_init_upload(pxfmstate->uri.data, pxfmstate->churl_headers);
+	pxfmstate->churl_handle = churl_init_upload(pxfmstate->uri.data, pxfmstate->options->pxf_port, pxfmstate->churl_headers);
 }
 
 /*

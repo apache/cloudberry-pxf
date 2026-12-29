@@ -40,17 +40,19 @@ churl_headers_cleanup(CHURL_HEADERS headers)
 }
 
 CHURL_HANDLE
-churl_init_upload(const char* url, CHURL_HEADERS headers)
+churl_init_upload(const char* url, int port, CHURL_HEADERS headers)
 {
     check_expected(url);
+    check_expected(port);
     check_expected(headers);
     return (CHURL_HANDLE) mock();
 }
 
 CHURL_HANDLE
-churl_init_download(const char* url, CHURL_HEADERS headers)
+churl_init_download(const char* url, int port, CHURL_HEADERS headers)
 {
     check_expected(url);
+    check_expected(port);
     check_expected(headers);
     return (CHURL_HANDLE) mock();
 }

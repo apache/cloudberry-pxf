@@ -101,6 +101,7 @@ test_gpbridge_import_start(void **state)
 	CHURL_HANDLE handle = (CHURL_HANDLE) palloc0(sizeof(CHURL_HANDLE));
 
 	expect_value(churl_init_download, url, context->uri.data);
+	expect_value(churl_init_download, port, PXF_DEFAULT_PORT);
 	expect_value(churl_init_download, headers, headers);
 	will_return(churl_init_download, handle);
 
@@ -154,6 +155,7 @@ test_gpbridge_export_start(void **state)
 
 	CHURL_HANDLE handle = (CHURL_HANDLE) palloc0(sizeof(CHURL_HANDLE));
 	expect_value(churl_init_upload, url, context->uri.data);
+	expect_value(churl_init_upload, port, PXF_DEFAULT_PORT);
 	expect_value(churl_init_upload, headers, headers);
 	will_return(churl_init_upload, handle);
 
@@ -299,6 +301,7 @@ test_gpbridge_read_first_fragment_buffer(void **state)
 	CHURL_HANDLE handle = (CHURL_HANDLE) palloc0(sizeof(CHURL_HANDLE));
 
 	expect_value(churl_init_download, url, context->uri.data);
+	expect_value(churl_init_download, port, PXF_DEFAULT_PORT);
 	expect_value(churl_init_download, headers, headers);
 	will_return(churl_init_download, handle);
 

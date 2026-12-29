@@ -20,6 +20,7 @@
 
 #include "pxfbridge.h"
 #include "pxffilters.h"
+#include "pxfutils.h"
 #include "extension/gp_exttable_fdw/extaccess.h"
 #include "utils/elog.h"
 
