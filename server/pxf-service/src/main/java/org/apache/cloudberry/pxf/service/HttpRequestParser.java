@@ -38,7 +38,6 @@ public class HttpRequestParser implements RequestParser<MultiValueMap<String, St
 
     private static final Logger LOG = LoggerFactory.getLogger(HttpRequestParser.class);
 
-    private static final String TRUE_LCASE = "true";
     private static final String PROFILE_SCHEME = "PROFILE-SCHEME";
     private static final String PXF_API_VERSION = "pxfApiVersion";
 
@@ -493,17 +492,6 @@ public class HttpRequestParser implements RequestParser<MultiValueMap<String, St
             } catch (IllegalArgumentException e) {
                 throw new PxfRuntimeException(e.getMessage(), errMsgHint, e);
             }
-        }
-
-        /**
-         * Returns an optional property value as boolean type. If the property
-         * is missing, the default false is returned.
-         *
-         * @param property the lookup property key
-         * @return true when the property is true, false otherwise
-         */
-        private boolean removeOptionalBoolProperty(String property) {
-            return StringUtils.equals(TRUE_LCASE, removeOptionalProperty(property));
         }
     }
 
